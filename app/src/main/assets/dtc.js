@@ -151,7 +151,140 @@
     U0131: 'Elektrikli direksiyon beyni ile iletişim kaybı', U0140: 'BSI / gövde beyni ile iletişim kaybı',
     U0151: 'Airbag beyni ile iletişim kaybı', U0155: 'Gösterge paneli ile iletişim kaybı',
     U0164: 'Klima beyni ile iletişim kaybı', U0184: 'Radyo ile iletişim kaybı',
-    U0401: 'Motor beyninden geçersiz veri alındı', U0415: 'ABS / ESP beyninden geçersiz veri alındı'
+    U0401: 'Motor beyninden geçersiz veri alındı', U0415: 'ABS / ESP beyninden geçersiz veri alındı',
+
+    // --- Ek standart kodlar (SAE J2012) ---
+    P0001: 'Yakıt hacim regülatörü kontrol devresi / açık devre', P0002: 'Yakıt hacim regülatörü kontrol devresi aralık / performans',
+    P0003: 'Yakıt hacim regülatörü kontrol devresi düşük', P0004: 'Yakıt hacim regülatörü kontrol devresi yüksek',
+    P0031: 'Ön oksijen sensörü ısıtıcı devresi düşük (B1S1)', P0032: 'Ön oksijen sensörü ısıtıcı devresi yüksek (B1S1)',
+    P0037: 'Arka oksijen sensörü ısıtıcı devresi düşük (B1S2)', P0038: 'Arka oksijen sensörü ısıtıcı devresi yüksek (B1S2)',
+    P0069: 'Emme basıncı (MAP) ile atmosfer basıncı uyumsuz',
+    P0070: 'Dış hava sıcaklık sensörü devresi', P0071: 'Dış hava sıcaklık sensörü aralık / performans',
+    P0072: 'Dış hava sıcaklık sensörü düşük sinyal', P0073: 'Dış hava sıcaklık sensörü yüksek sinyal',
+    P0075: 'Emme supabı kontrol solenoidi devresi (B1)', P0076: 'Emme supabı kontrol solenoidi devresi düşük (B1)',
+    P0077: 'Emme supabı kontrol solenoidi devresi yüksek (B1)', P0078: 'Egzoz supabı kontrol solenoidi devresi (B1)',
+    P0079: 'Egzoz supabı kontrol solenoidi devresi düşük (B1)', P0080: 'Egzoz supabı kontrol solenoidi devresi yüksek (B1)',
+    P0091: 'Yakıt basınç regülatörü kontrol devresi düşük', P0092: 'Yakıt basınç regülatörü kontrol devresi yüksek',
+    P0093: 'Yakıt sisteminde büyük kaçak tespit edildi', P0094: 'Yakıt sisteminde küçük kaçak tespit edildi',
+    P0095: 'Emme havası sıcaklık sensörü 2 devresi', P0096: 'Emme havası sıcaklık sensörü 2 aralık / performans',
+    P0097: 'Emme havası sıcaklık sensörü 2 düşük sinyal', P0098: 'Emme havası sıcaklık sensörü 2 yüksek sinyal',
+    P0104: 'Hava akış (MAF) sensörü devresi kesintili', P0109: 'MAP sensörü devresi kesintili',
+    P0114: 'Emme havası sıcaklık sensörü kesintili', P0119: 'Soğutma suyu sıcaklık sensörü devresi kesintili',
+    P0124: 'Gaz kelebeği konum sensörü A kesintili', P0126: 'Kararlı çalışma için soğutma suyu sıcaklığı yetersiz',
+    P0127: 'Emme havası sıcaklığı çok yüksek', P0129: 'Atmosfer basıncı çok düşük',
+    P0139: 'Arka oksijen sensörü yavaş cevap (B1S2)', P0148: 'Yakıt besleme hatası', P0169: 'Yanlış yakıt bileşimi',
+    P0200: 'Enjektör devresi / açık devre', P0220: 'Gaz kelebeği / pedal konum sensörü B devresi',
+    P0225: 'Gaz kelebeği / pedal konum sensörü C devresi', P0227: 'Gaz kelebeği / pedal konum sensörü C düşük sinyal',
+    P0228: 'Gaz kelebeği / pedal konum sensörü C yüksek sinyal',
+    P0230: 'Yakıt pompası birincil devresi', P0231: 'Yakıt pompası ikincil devresi düşük', P0232: 'Yakıt pompası ikincil devresi yüksek',
+    P0235: 'Turbo basınç sensörü A devresi', P0244: 'Turbo wastegate solenoidi A aralık / performans',
+    P0245: 'Turbo wastegate solenoidi A düşük', P0246: 'Turbo wastegate solenoidi A yüksek',
+    P0261: 'Silindir 1 enjektör devresi düşük', P0262: 'Silindir 1 enjektör devresi yüksek', P0263: 'Silindir 1 katkı / denge hatası',
+    P0264: 'Silindir 2 enjektör devresi düşük', P0265: 'Silindir 2 enjektör devresi yüksek', P0266: 'Silindir 2 katkı / denge hatası',
+    P0267: 'Silindir 3 enjektör devresi düşük', P0268: 'Silindir 3 enjektör devresi yüksek', P0269: 'Silindir 3 katkı / denge hatası',
+    P0305: 'Ateşleme hatası – silindir 5', P0306: 'Ateşleme hatası – silindir 6',
+    P0313: 'Düşük yakıt seviyesinde ateşleme hatası', P0316: 'İlk çalıştırmada (ilk 1000 devir) ateşleme hatası',
+    P0320: 'Ateşleme / motor devri giriş devresi', P0321: 'Ateşleme / motor devri giriş devresi aralık / performans',
+    P0322: 'Ateşleme / motor devri giriş devresinde sinyal yok', P0329: 'Vuruntu sensörü 1 devresi kesintili',
+    P0344: 'Kam mili konum sensörü A kesintili', P0350: 'Ateşleme bobini birincil / ikincil devresi', P0354: 'Ateşleme bobini D devresi',
+    P0367: 'Kam mili konum sensörü B düşük sinyal', P0368: 'Kam mili konum sensörü B yüksek sinyal', P0369: 'Kam mili konum sensörü B kesintili',
+    P0400: 'EGR akışı', P0401: 'EGR akışı yetersiz', P0402: 'EGR akışı fazla', P0403: 'EGR kontrol devresi',
+    P0421: 'Isınma katalizörü verimi eşiğin altında (B1)', P0422: 'Ana katalizör verimi eşiğin altında (B1)',
+    P0440: 'Yakıt buharı (EVAP) sistemi', P0442: 'EVAP sisteminde küçük kaçak', P0446: 'EVAP havalandırma kontrol devresi',
+    P0447: 'EVAP havalandırma kontrol devresi açık', P0448: 'EVAP havalandırma kontrol devresi kısa devre',
+    P0449: 'EVAP havalandırma valfi / solenoidi devresi', P0450: 'EVAP basınç sensörü', P0451: 'EVAP basınç sensörü aralık / performans',
+    P0452: 'EVAP basınç sensörü düşük', P0453: 'EVAP basınç sensörü yüksek', P0455: 'EVAP sisteminde büyük kaçak (depo kapağı / hortum)',
+    P0456: 'EVAP sisteminde çok küçük kaçak', P0457: 'EVAP kaçağı (yakıt deposu kapağı gevşek / takılı değil)',
+    P0458: 'Kanister temizleme valfi devresi düşük', P0459: 'Kanister temizleme valfi devresi yüksek',
+    P0460: 'Yakıt seviye sensörü A devresi', P0461: 'Yakıt seviye sensörü A aralık / performans', P0462: 'Yakıt seviye sensörü A düşük',
+    P0463: 'Yakıt seviye sensörü A yüksek', P0464: 'Yakıt seviye sensörü A kesintili',
+    P0481: 'Soğutma fanı 2 kontrol devresi', P0482: 'Soğutma fanı 3 kontrol devresi', P0483: 'Soğutma fanı makullük kontrolü',
+    P0496: 'EVAP temizleme akışı yüksek', P0497: 'EVAP temizleme akışı düşük',
+    P0502: 'Araç hız sensörü düşük sinyal', P0503: 'Araç hız sensörü kesintili / düzensiz / yüksek', P0504: 'Fren müşürü A/B uyumsuzluğu',
+    P0508: 'Rölanti hava kontrol devresi düşük', P0509: 'Rölanti hava kontrol devresi yüksek', P0511: 'Rölanti hava kontrol devresi',
+    P0513: 'Geçersiz immobilizer anahtarı', P0515: 'Akü sıcaklık sensörü devresi', P0516: 'Akü sıcaklık sensörü düşük', P0517: 'Akü sıcaklık sensörü yüksek',
+    P0530: 'Klima gaz basınç sensörü A devresi', P0531: 'Klima gaz basınç sensörü A aralık / performans', P0534: 'Klima gaz şarjı kaybı',
+    P0555: 'Fren servosu basınç sensörü devresi', P0556: 'Fren servosu basınç sensörü aralık / performans',
+    P0557: 'Fren servosu basınç sensörü düşük sinyal', P0558: 'Fren servosu basınç sensörü yüksek sinyal',
+    P0561: 'Sistem (akü) voltajı dengesiz', P0607: 'Kontrol modülü performansı', P0610: 'Kontrol modülü araç seçenekleri hatası',
+    P0613: 'Şanzıman beyni işlemci hatası', P0620: 'Alternatör (şarj dinamosu) kontrol devresi', P0621: 'Alternatör uyarı lambası kontrol devresi',
+    P0622: 'Alternatör alan (field) kontrol devresi', P0625: 'Alternatör alan terminali devresi düşük', P0626: 'Alternatör alan terminali devresi yüksek',
+    P0628: 'Yakıt pompası A kontrol devresi düşük', P0629: 'Yakıt pompası A kontrol devresi yüksek',
+    P0630: 'Şase numarası (VIN) programlanmamış veya uyumsuz – motor beyni', P0633: 'İmmobilizer anahtarı programlanmamış – motor beyni',
+    P0634: 'Beyin iç sıcaklığı çok yüksek', P0642: 'Sensör besleme voltajı A devresi düşük', P0643: 'Sensör besleme voltajı A devresi yüksek',
+    P0645: 'Klima kompresörü kavrama rölesi kontrol devresi', P0646: 'Klima kompresörü kavrama rölesi kontrol devresi düşük',
+    P0647: 'Klima kompresörü kavrama rölesi kontrol devresi yüksek', P0652: 'Sensör besleme voltajı B devresi düşük',
+    P0653: 'Sensör besleme voltajı B devresi yüksek', P0654: 'Motor devri çıkış devresi',
+    P0686: 'Motor beyni güç rölesi kontrol devresi düşük', P0687: 'Motor beyni güç rölesi kontrol devresi yüksek',
+    P0688: 'Motor beyni güç rölesi algılama devresi / açık', P0691: 'Soğutma fanı 1 kontrol devresi düşük',
+    P0692: 'Soğutma fanı 1 kontrol devresi yüksek', P0693: 'Soğutma fanı 2 kontrol devresi düşük', P0694: 'Soğutma fanı 2 kontrol devresi yüksek',
+    P0698: 'Sensör besleme voltajı C devresi düşük', P0699: 'Sensör besleme voltajı C devresi yüksek',
+    P0701: 'Şanzıman kontrol sistemi aralık / performans', P0702: 'Şanzıman kontrol sistemi elektrik arızası',
+    P0703: 'Fren müşürü B giriş devresi (şanzıman)', P0706: 'Vites konum sensörü aralık / performans',
+    P0707: 'Vites konum sensörü düşük sinyal', P0708: 'Vites konum sensörü yüksek sinyal', P0714: 'Şanzıman yağ sıcaklık sensörü kesintili',
+    P0716: 'Şanzıman giriş / türbin devir sensörü aralık / performans', P0718: 'Şanzıman giriş / türbin devir sensörü kesintili',
+    P0721: 'Şanzıman çıkış devir sensörü aralık / performans', P0723: 'Şanzıman çıkış devir sensörü kesintili',
+    P0726: 'Şanzımana motor devri girişi aralık / performans', P0727: 'Şanzımana motor devri girişinde sinyal yok',
+    P0729: 'Yanlış vites oranı – 6. vites', P0742: 'Tork konvertörü kilitleme kavraması kapalı konumda takılı',
+    P0743: 'Tork konvertörü kilitleme solenoidi elektrik arızası', P0745: 'Basınç kontrol solenoidi A',
+    P0746: 'Basınç kontrol solenoidi A performansı / kapalı takılı', P0747: 'Basınç kontrol solenoidi A açık takılı',
+    P0748: 'Basınç kontrol solenoidi A elektrik arızası', P0751: 'Vites solenoidi A performansı / kapalı takılı',
+    P0752: 'Vites solenoidi A açık takılı', P0753: 'Vites solenoidi A elektrik arızası', P0756: 'Vites solenoidi B performansı / kapalı takılı',
+    P0757: 'Vites solenoidi B açık takılı', P0758: 'Vites solenoidi B elektrik arızası', P0761: 'Vites solenoidi C performansı / kapalı takılı',
+    P0762: 'Vites solenoidi C açık takılı', P0763: 'Vites solenoidi C elektrik arızası', P0766: 'Vites solenoidi D performansı / kapalı takılı',
+    P0767: 'Vites solenoidi D açık takılı', P0768: 'Vites solenoidi D elektrik arızası', P0771: 'Vites solenoidi E performansı / kapalı takılı',
+    P0772: 'Vites solenoidi E açık takılı', P0773: 'Vites solenoidi E elektrik arızası', P0775: 'Basınç kontrol solenoidi B',
+    P0777: 'Basınç kontrol solenoidi B açık takılı', P0778: 'Basınç kontrol solenoidi B elektrik arızası', P0780: 'Vites değiştirme hatası',
+    P0781: '1–2 vites geçiş hatası', P0782: '2–3 vites geçiş hatası', P0783: '3–4 vites geçiş hatası', P0784: '4–5 vites geçiş hatası',
+    P0795: 'Basınç kontrol solenoidi C', P0797: 'Basınç kontrol solenoidi C açık takılı', P0798: 'Basınç kontrol solenoidi C elektrik arızası',
+    P0882: 'Şanzıman beyni besleme voltajı düşük', P0883: 'Şanzıman beyni besleme voltajı yüksek',
+    P0894: 'Şanzıman parçası kayıyor', P0897: 'Şanzıman yağı bozulmuş / eskimiş',
+    P0962: 'Basınç kontrol solenoidi A kontrol devresi düşük', P0963: 'Basınç kontrol solenoidi A kontrol devresi yüksek',
+    P0966: 'Basınç kontrol solenoidi B kontrol devresi düşük', P0967: 'Basınç kontrol solenoidi B kontrol devresi yüksek',
+    P0970: 'Basınç kontrol solenoidi C kontrol devresi düşük', P0971: 'Basınç kontrol solenoidi C kontrol devresi yüksek',
+    P0973: 'Vites solenoidi A kontrol devresi düşük', P0974: 'Vites solenoidi A kontrol devresi yüksek',
+    P0976: 'Vites solenoidi B kontrol devresi düşük', P0977: 'Vites solenoidi B kontrol devresi yüksek',
+    P2088: 'Emme kam mili ayar aktüatörü kontrol devresi düşük (B1)', P2089: 'Emme kam mili ayar aktüatörü kontrol devresi yüksek (B1)',
+    P2090: 'Egzoz kam mili ayar aktüatörü kontrol devresi düşük (B1)', P2091: 'Egzoz kam mili ayar aktüatörü kontrol devresi yüksek (B1)',
+    P2100: 'Gaz kelebeği motoru devresi / açık', P2102: 'Gaz kelebeği motoru devresi düşük', P2103: 'Gaz kelebeği motoru devresi yüksek',
+    P2104: 'Gaz kelebeği sistemi – zorunlu rölanti', P2105: 'Gaz kelebeği sistemi – zorunlu motor durdurma',
+    P2106: 'Gaz kelebeği sistemi – zorunlu güç sınırlama', P2110: 'Gaz kelebeği sistemi – zorunlu devir sınırlama',
+    P2111: 'Gaz kelebeği açık konumda takılı', P2112: 'Gaz kelebeği kapalı konumda takılı',
+    P2118: 'Gaz kelebeği motoru akımı aralık / performans', P2119: 'Gaz kelebeği gövdesi aralık / performans',
+    P2120: 'Gaz pedalı sensörü D devresi', P2121: 'Gaz pedalı sensörü D aralık / performans',
+    P2125: 'Gaz pedalı sensörü E devresi', P2126: 'Gaz pedalı sensörü E aralık / performans',
+    P2176: 'Gaz kelebeği rölanti konumu öğrenilmemiş', P2181: 'Soğutma sistemi performansı',
+    P2227: 'Atmosfer basıncı sensörü aralık / performans', P2228: 'Atmosfer basıncı sensörü düşük', P2229: 'Atmosfer basıncı sensörü yüksek',
+    P2231: 'Ön oksijen sensörü sinyal devresi ısıtıcıya kısa devre (B1S1)', P2243: 'Ön oksijen sensörü referans voltajı devresi / açık (B1S1)',
+    P2251: 'Ön oksijen sensörü negatif akım kontrol devresi / açık (B1S1)', P2262: 'Turbo basıncı algılanmıyor – mekanik',
+    P2299: 'Fren pedalı ile gaz pedalı konumu uyumsuz',
+    P2300: 'Ateşleme bobini A birincil kontrol devresi düşük', P2301: 'Ateşleme bobini A birincil kontrol devresi yüksek',
+    P2303: 'Ateşleme bobini B birincil kontrol devresi düşük', P2304: 'Ateşleme bobini B birincil kontrol devresi yüksek',
+    P2306: 'Ateşleme bobini C birincil kontrol devresi düşük', P2307: 'Ateşleme bobini C birincil kontrol devresi yüksek',
+    P2414: 'Ön oksijen sensörü egzoz örnekleme hatası (B1S1) — egzoz kaçağı', P2422: 'EVAP havalandırma valfi kapalı takılı',
+    P2539: 'Alçak basınç yakıt sistemi sensörü devresi', P2540: 'Alçak basınç yakıt sistemi sensörü aralık / performans',
+    P2541: 'Alçak basınç yakıt sistemi sensörü düşük', P2542: 'Alçak basınç yakıt sistemi sensörü yüksek',
+    P2560: 'Soğutma suyu seviyesi düşük', P2601: 'Soğutma suyu pompası kontrol devresi aralık / performans',
+    P2602: 'Soğutma suyu pompası kontrol devresi düşük', P2603: 'Soğutma suyu pompası kontrol devresi yüksek',
+    P2610: 'Motor beyni iç "motor kapalı" zamanlayıcısı performansı', P2626: 'Ön oksijen sensörü pompa akımı düzeltme devresi / açık (B1S1)',
+    P2711: 'Beklenmeyen mekanik vites boşa çıkması',
+    P2714: 'Basınç kontrol solenoidi D performansı / kapalı takılı', P2715: 'Basınç kontrol solenoidi D açık takılı',
+    P2716: 'Basınç kontrol solenoidi D elektrik arızası', P2723: 'Basınç kontrol solenoidi E performansı / kapalı takılı',
+    P2724: 'Basınç kontrol solenoidi E açık takılı', P2725: 'Basınç kontrol solenoidi E elektrik arızası',
+    P2757: 'Tork konvertörü kavrama basınç solenoidi performansı / kapalı takılı', P2758: 'Tork konvertörü kavrama basınç solenoidi açık takılı',
+    P2759: 'Tork konvertörü kavrama basınç solenoidi elektrik arızası', P2763: 'Tork konvertörü kavrama basınç solenoidi devresi yüksek',
+    P2764: 'Tork konvertörü kavrama basınç solenoidi devresi düşük', P2A01: 'Arka oksijen sensörü aralık / performans (B1S2)',
+    U0002: 'Yüksek hızlı CAN iletişim hattı performansı', U0010: 'Orta hızlı CAN iletişim hattı',
+    U0103: 'Vites kolu modülü ile iletişim kaybı', U0107: 'Gaz kelebeği kontrol modülü ile iletişim kaybı',
+    U0109: 'Yakıt pompası kontrol modülü ile iletişim kaybı', U0122: 'Araç dinamik kontrol (ESP) modülü ile iletişim kaybı',
+    U0128: 'Park freni kontrol modülü ile iletişim kaybı', U0129: 'Fren sistemi kontrol modülü ile iletişim kaybı',
+    U0146: 'Ağ geçidi (gateway) modülü ile iletişim kaybı', U0159: 'Park yardım modülü ile iletişim kaybı',
+    U0167: 'İmmobilizer modülü ile iletişim kaybı', U0168: 'Araç güvenlik modülü ile iletişim kaybı',
+    U0198: 'Telematik modülü ile iletişim kaybı', U0199: 'Kapı kontrol modülü A ile iletişim kaybı',
+    U0300: 'Kontrol modülü yazılım uyumsuzluğu', U0301: 'Motor beyni ile yazılım uyumsuzluğu', U0302: 'Şanzıman beyni ile yazılım uyumsuzluğu',
+    U0402: 'Şanzıman beyninden geçersiz veri alındı', U0416: 'Araç dinamik kontrol modülünden geçersiz veri alındı',
+    U0422: 'Gövde (BSI) modülünden geçersiz veri alındı', U0423: 'Gösterge panelinden geçersiz veri alındı',
+    U0428: 'Direksiyon açı sensöründen geçersiz veri alındı'
   };
 
   const HINT = {
@@ -179,8 +312,63 @@
     P0420: 'Katalizör, ön/arka oksijen sensörleri ve egzoz kaçağı kontrol edilmeli.',
     P0715: 'EAT6 (Aisin TF-71SC): Şanzıman giriş türbin hız sensörü, soketi ve şanzıman yağ durumu kontrol edilmeli.',
     P0741: 'EAT6 tork konvertörü kilitleme kavraması veya şanzıman yağı (AW-1) seviyesi/eskimesi kontrol edilmeli.',
-    P2600: '1.2 PureTech / THP turbo yardımcı elektrikli su pompası (stop sonrası turboyu soğutan pompa) ve sigortası kontrol edilmeli.'
+    P2600: '1.2 PureTech / THP turbo yardımcı elektrikli su pompası (stop sonrası turboyu soğutan pompa) ve sigortası kontrol edilmeli.',
+    P0017: '1.2 PureTech: Krank ile egzoz kam mili uyumsuz. Yağlı triger kayışı uzaması / diş atlaması, egzoz VVT elektrovanası ve kam sensörü kontrol edilmeli.',
+    P0012: 'Emme VVT elektrovanası ve süzgeci; yağ seviyesi ve kalitesi kontrol edilmeli (PureTech\'te kayış döküntüsü süzgeci tıkayabilir).',
+    P0015: 'Egzoz VVT elektrovanası ve süzgeci; yağ seviyesi ve kalitesi kontrol edilmeli.',
+    P0335: 'Krank sensörü, soketi ve tetik dişlisi kontrol edilmeli; PureTech\'te triger kasnağı / kayış durumu da gözden geçirilmeli.',
+    P0340: 'Kam mili sensörü ve soketi kontrol edilmeli; kod P0016 ile birlikteyse triger kayışı zamanlaması kontrol ettirilmeli.',
+    P0341: 'Kam mili sensörü sinyali makul değil: sensör, soket, kam hedef halkası ve triger zamanlaması kontrol edilmeli.',
+    P0128: 'C4 B7 elektronik termostat gövdesi açık kalıyor olabilir. Soğutma suyu seviyesi, termostat ve sıcaklık sensörü kontrol edilmeli.',
+    P0301: 'Silindir 1: Bujiyi / bobini başka silindirle yer değiştirip kodun peşinden gidip gitmediğine bakın; enjektör ve kompresyon kontrol edilmeli.',
+    P0302: 'Silindir 2: Bujiyi / bobini başka silindirle yer değiştirip kodun peşinden gidip gitmediğine bakın; enjektör ve kompresyon kontrol edilmeli.',
+    P0303: 'Silindir 3: Bujiyi / bobini başka silindirle yer değiştirip kodun peşinden gidip gitmediğine bakın; enjektör ve kompresyon kontrol edilmeli.',
+    P0089: 'Direkt enjeksiyon: yüksek basınç pompası üzerindeki dozaj (basınç regülatörü) valfi, soketi ve yakıt rayı basınç sensörü kontrol edilmeli.',
+    P0090: 'Yüksek basınç pompası dozaj valfi kablo / soket kontrolü yapılmalı.',
+    P0191: 'Yakıt rayı basınç sensörü ve soketi, yüksek basınç pompası kontrol edilmeli.',
+    P0106: 'MAP sensörü yağ buharıyla kirlenmiş olabilir; turbo hortumları ve emme kaçakları kontrol edilmeli.',
+    P0234: 'Wastegate takılı kalmış olabilir: wastegate aktüatörü / elektrovanası ve turbo basınç sensörü kontrol edilmeli.',
+    P2263: 'Turbo basınç sistemi: hortum ve kelepçe kaçakları, wastegate aktüatörü, turbo basınç sensörü kontrol edilmeli.',
+    P0172: 'Karışım zengin: kaçıran enjektör, açık kalan kanister temizleme valfi, yağa karışmış yakıt (kısa mesafe kullanım) ve ön oksijen sensörü kontrol edilmeli.',
+    P2187: 'Rölantide fakir: emme hava kaçağı (turbo hortumları, külbütör kapağındaki PCV diyaframı) ve vakum hortumları kontrol edilmeli.',
+    P2188: 'Rölantide zengin: kanister temizleme valfi, enjektör sızdırması ve yağdaki yakıt oranı kontrol edilmeli.',
+    P0441: 'Kanister temizleme valfi ve hortumları kontrol edilmeli.',
+    P0455: 'Önce yakıt deposu kapağını kontrol edip sıkıca kapatın; sonra EVAP hortumları ve kanister kontrol edilmeli.',
+    P0456: 'Yakıt deposu kapağı contası ve EVAP hortum bağlantıları kontrol edilmeli.',
+    P0457: 'Yakıt deposu kapağını sıkıca kapatıp birkaç sürüş bekleyin; kod tekrar gelirse kapak contasını değiştirin.',
+    P0555: '1.2 PureTech: Fren servo basıncı sensörü ve vakum devresi kontrol edilmeli.',
+    P0556: '1.2 PureTech: Vakum pompası süzgeci yağlı triger kayışı döküntüsüyle tıkanabilir. Fren pedalı sertleştiyse aracı kullanmadan kontrol ettirin.',
+    P0557: '1.2 PureTech: Fren servosu vakumu düşük görünüyor. Vakum pompası süzgeci (kayış döküntüsü), vakum hortumu ve sensör acilen kontrol edilmeli.',
+    P0558: 'Fren servo basınç sensörü ve soketi kontrol edilmeli.',
+    P0562: 'Akü, kutup başları, şase bağlantıları ve alternatör kontrol edilmeli; Start-Stop\'lu araçta uygun akü tipi (EFB / AGM) kullanılmalı.',
+    P0730: 'EAT6: Şanzıman yağı seviyesi / kalitesi ve valf gövdesi solenoidleri kontrol edilmeli.',
+    P0897: 'EAT6 yağı eskimiş: Aisin AW-1 yağ değişimi ve yağ sıcaklığı kontrol edilmeli.',
+    P0868: 'EAT6 hidrolik basıncı düşük: Şanzıman yağı seviyesi ve kalitesi acilen kontrol edilmeli.'
   };
+
+  // SAE J2012 kod aileleri: listede olmayan kodlar için grup açıklaması
+  function family(code) {
+    const s = code[0], d1 = code[1], d2 = code[2];
+    if (s === 'P' && (d1 === '0' || d1 === '2')) {
+      if (d1 === '2' && d2 === '9') return 'Yakıt ve hava ölçümü';
+      if (d1 === '2' && d2 === 'A') return 'Yakıt ve hava ölçümü / emisyon';
+      const m = {
+        0: 'Yakıt ve hava ölçümü', 1: 'Yakıt ve hava ölçümü', 2: 'Yakıt ve hava ölçümü (enjeksiyon)', 3: 'Ateşleme sistemi / tekleme',
+        4: 'Yardımcı emisyon kontrolleri (EVAP, katalizör, EGR)', 5: 'Hız, rölanti kontrolü ve yardımcı girişler',
+        6: 'Beyin (ECU) ve yardımcı çıkışlar', 7: 'Şanzıman', 8: 'Şanzıman', 9: 'Şanzıman'
+      };
+      if (d1 === '0' && /[ABC]/.test(d2)) return 'Hibrit / elektrikli tahrik';
+      return m[parseInt(d2, 16)] || '';
+    }
+    if (s === 'P' && d1 === '3' && d2 === '4') return 'Silindir devre dışı bırakma';
+    if (s === 'U' && d1 === '0') {
+      if (d2 === '0') return 'Ağ / veri yolu elektrik';
+      if (d2 === '1' || d2 === '2') return 'Modül ile iletişim kaybı';
+      if (d2 === '3') return 'Yazılım uyumsuzluğu';
+      if (d2 === '4' || d2 === '5') return 'Modülden geçersiz veri';
+    }
+    return '';
+  }
 
   const SYS = { P: 'Motor / şanzıman', C: 'Şasi (fren, süspansiyon, direksiyon)', B: 'Gövde (airbag, konfor, aydınlatma)', U: 'Ağ / iletişim' };
 
@@ -252,7 +440,34 @@
     const sys = code[0], d1 = code[1];
     const own = (sys === 'P' && (d1 === '1' || d1 === '3')) || (sys !== 'P' && (d1 === '1' || d1 === '2'));
     if (own) return 'Üreticiye özel kod (' + SYS[sys] + ') — anlamı için PSA servis tablosu / Diagbox gerekir';
+    const fam = family(code);
+    if (fam) return fam + ' grubunda bir arıza (' + SYS[sys] + ') — tam açıklama listede yok';
     return SYS[sys] + ' kodu — bu kod için açıklama listede yok';
+  }
+
+  const hintFor = code => HINT[code] || '';
+
+  // Çevrimdışı arıza kodu sözlüğü: kod (P0524, P0016-64) veya kelime (yağ basıncı, termostat) ile arama
+  const trLow = s => String(s || '').toLocaleLowerCase('tr-TR');
+  function searchDtc(q) {
+    const raw = String(q || '').trim();
+    if (!raw) return { exact: null, list: [] };
+    const m = raw.toUpperCase().replace(/\s+/g, '').match(/^([PCBU])([0-3])([0-9A-F])([0-9A-F])([0-9A-F])(?:-?([0-9A-F]{2}))?$/);
+    if (m) {
+      const code = m[1] + m[2] + m[3] + m[4] + m[5];
+      const ftb = m[6] != null ? parseInt(m[6], 16) : null;
+      return {
+        exact: { code, full: code + (ftb == null ? '' : '-' + P.h2(ftb)), desc: describe(code), known: !!D[code],
+          ftbText: ftb == null ? '' : ftbText(ftb), hint: hintFor(code), sys: SYS[code[0]], family: family(code) },
+        list: []
+      };
+    }
+    const words = trLow(raw).split(/\s+/).filter(Boolean);
+    const list = Object.keys(D).filter(c => {
+      const h = trLow(c + ' ' + D[c] + ' ' + (HINT[c] || ''));
+      return words.every(w => h.includes(w));
+    }).sort().slice(0, 60).map(c => ({ code: c, desc: D[c], hint: hintFor(c) }));
+    return { exact: null, list };
   }
 
   function ftbText(f) {
@@ -302,6 +517,6 @@
     };
   }
 
-  Object.assign(P, { DTC_DESC: D, decodeVin, decode2, describe, ftbText, udsStatus, kwpStatus, mkDtc });
+  Object.assign(P, { DTC_DESC: D, DTC_HINT: HINT, decodeVin, decode2, describe, family, hintFor, searchDtc, ftbText, udsStatus, kwpStatus, mkDtc });
   if (typeof module !== 'undefined' && module.exports) module.exports = P;
 })(typeof window !== 'undefined' ? window : globalThis);

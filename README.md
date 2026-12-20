@@ -1,18 +1,40 @@
 # C4 B7 Teşhis (Citroën C4 II · 1.2 PureTech EAT6)
 
-Citroën C4 II (B7) — özellikle **1.2 PureTech + EAT6** başta olmak üzere PSA araçlar için Android teşhis ve canlı kokpit uygulaması. ELM327 Bluetooth (Klasik / BLE) adaptörle tamamen çevrimdışı çalışır:
+Citroën C4 II (B7) — özellikle **1.2 PureTech + EAT6** başta olmak üzere PSA araçlar için Android teşhis ve canlı kokpit uygulaması. ELM327 Bluetooth (Klasik / BLE) adaptörle tamamen çevrimdışı çalışır. **Sadece okuma yapar**; beyne yazma, kodlama ve programlama komutları engellidir.
 
-- **C4 B7 Kokpit Arayüzü & 4 Değiştirilebilir Kadran Rengi:** Buz Mavisi, Buz Beyazı, Derin Safir ve Kehribar temaları (C4 B7'nin gösterge renk tuşundan ilhamla)
-- **İnteraktif C4 B7 Araç ECU Haritası:** Tüm PSA beyinlerini (Motor, EAT6 Şanzıman, ABS/ESP, Airbag, BSI, Gösterge, Direksiyon, Park, Klima, Radyo, Ekran, Multimedya) tarar, üstten görünüm araç şemasında durumlarını gösterir
-- **C4 B7 1.2 PureTech & EAT6 Arıza Sözlüğü:** UDS (`0x19`) ve KWP2000 (`0x17`/`0x18`) üretici arıza hafızası, geçmiş (kaçak) arızalar, PureTech yağ basıncı/kayış/tekleme (`P15A1`, `P1336`, `P0524`, `P0016`, `P0597`) ve EAT6 ipuçları, otomatik VIN (`VF7NC...`) çözücü
-- **Kapsamlı Canlı Veri (92+ Standart OBD PID + Bilinmeyen Desteklenen PID Keşfi + Özel UDS/KWP DID):**
-  - **Özel Canlı Veri Tabloları:** Kendi tablolarını oluştur, isimlendir, parametre ara, sırasını (`▲`/`▼`) düzenle, CSV olarak dışa aktar
-  - **3 Canlı Görünüm:** **Kokpit** (C4 B7 yarım daire kadranlar + dolgulu grafikler), **Tablo** (tek ekranda çoklu canlı veri okuma tablosu) ve **Kart**
-  - **Hazır C4 B7 Profilleri:** Hararet & Günlük (göstergede olmayan su & yağ sıcaklığı), 1.2 PureTech Turbo & Yakıt, EAT6 & Tork, Katalizör & Oksijen, Desteklenen Tümü
-  - **Formüllü Özel Sensörler:** Hem pin 6/14 standart OBD CAN (`7E0` Motor / `7E1` EAT6) hem pin 3/8 PSA tanı hattı için UDS `0x22` / KWP `0x21` tarayıcı + çarpan/ofset formülü
-- **Raporlar & C4 B7 Bakım Takibi:** Tarama geçmişi, önceki taramayla fark (`+yeni` / `✓ düzeldi`), 0W-30 yağ / yağlı triger / buji / EAT6 yağı km takibi
-- **Renkli ELM327 Terminali:** Güvenli hızlı komut çipleri (beyne yazma/programlama komutları engelli)
-- **Demo Modu**
+## Arızalar
+- **12 PSA beyni** (Motor, EAT6, ABS/ESP, Airbag, BSI, Gösterge, Direksiyon, Park, Klima, Radyo, Ekran, Multimedya): UDS (`0x19`) ve KWP2000 (`0x17`/`0x18`) arıza hafızası, geçmiş (kaçak) arızalar, araç şeması üzerinde durum
+- **Standart OBD (pin 6/14, ara kablo gerekmez):** kayıtlı / bekleyen / kalıcı kodlar (mod 03 / 07 / 0A)
+- **Donmuş kare (mod 02):** arıza lambasını yakan kod kaydedildiği andaki devir, hız, yük, su / yağ sıcaklığı, turbo basıncı…
+- **Muayene hazırlık monitörleri** (PID 01 / 41), **silindir bazında tekleme sayaçları** (mod 06), **motor yazılım kimliği (CALID)** — hepsi tam taramaya dahil
+- **Arıza sözlüğü:** 530+ kod açıklaması, kod ailesi açıklamaları, PureTech / EAT6 ipuçları (yağ basıncı, yağlı kayış, VVT, vakum pompası, termostat…), otomatik VIN çözücü
+
+## Canlı Veri
+- 92+ standart OBD PID + desteklenen bilinmeyen PID keşfi + özel UDS/KWP DID (formüllü)
+- **Hızlı okuma:** tek istekte 6 PID (desteklemeyen araçta kendiliğinden tek tek okumaya döner)
+- **Hesaplanan değerler:** göreceli turbo basıncı (bar), gerçek tork (Nm), tahmini güç (PS), anlık tüketim (L/sa, L/100 km), toplam yakıt düzeltme, 1000 devirde hız, adaptör voltajı (ATRV)
+- **4 görünüm:** Kokpit, Tablo, Kart, **Grafik** · **HUD** (büyük ekran, ön cama yansıtma için ayna modu)
+- **Parametre detayı:** değere dokun → büyük grafik, min / ortalama / maks, kendi uyarı sınırın
+- **Uyarılar:** bip, titreşim ve **Türkçe sesli uyarı** ("Dikkat. Soğutma suyu 106 derece"); hararet / yağ / akü tabloda olmasa da arka planda izlenir
+- **Yolculuk bilgisayarı:** mesafe, süre, ortalama hız, yakıt, ortalama tüketim, maliyet (TL)
+- **Kara kutu:** son 60 sn sürekli tutulur; arıza lambası yanınca, yeni kod gelince ya da "Şimdi Oldu" tuşuyla o an (öncesi + 10 sn sonrası) kaydedilir — aralıklı arızalar için
+- Özel tablolar, hazır C4 B7 profilleri (Hararet, PureTech Turbo & Yakıt, EAT6 & Tork, Katalizör, Akü, **Yakıt Tüketimi**, **Turbo-Tork-Güç**), CSV kayıt
+
+## Testler
+- **Motor sağlık analizi:** rölanti + 2500 devir ölçümü; yakıt düzeltmeleri (hava kaçağı / zengin karışım ayrımı), rölanti kararlılığı, şarj, yakıt rayı basıncı, oksijen sensörleri, katalizör, tekleme sayaçları ve kodları birlikte yorumlar
+- **Akü & şarj testi:** durgun voltaj (doluluk %), marş anı voltaj düşümü (grafikli), rölanti ve yük altında şarj
+- **Performans:** 0–100, 0–60, 60–100, 80–120 km/s, 402 m, 100–0 fren (süre + mesafe, sesli sonuç)
+- Muayene hazırlığı, mod 06 monitör testleri, araç & beyin bilgisi (VIN, CALID, CVN, monitör oranları), çevrimdışı kod sözlüğü
+
+## Raporlar
+- Tarama raporları (önceki taramayla fark), **PDF / yazdırma**, metin paylaşımı
+- **Bakım takibi:** 11 kalem, km ve tarih hatırlatması, kalem başına geçmiş
+- **Yağ tüketimi takibi:** her eklemede L / 1000 km hesabı
+- Test, yolculuk ve kara kutu olayı geçmişi (olaylar grafikli, CSV dışa aktarım)
+
+## Diğer
+- **Ayarlar:** açılışta son adaptöre otomatik bağlanma, bağlantı koparsa yeniden bağlanma, uyarı tercihleri, yakıt fiyatı, motor hacmi
+- **Yedekle / geri yükle** (tek JSON dosyası), renkli ELM327 terminali (komut geçmişi), 4 kadran teması, **Demo modu** (sürüş döngüsü, donmuş kare, tekleme simülasyonu)
 
 APK her `main` push'unda GitHub Actions ile derlenir, **Releases** bölümünden indirilir.
 

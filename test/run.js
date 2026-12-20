@@ -2,7 +2,7 @@
 /* Protokol testleri: sahte ELM327 + PSA aracı ile uçtan uca. Çalıştır: node test/run.js */
 const path = require('path');
 const A = p => path.join(__dirname, '..', 'app', 'src', 'main', 'assets', p);
-['elm.js', 'dtc.js', 'pids.js', 'diag.js', 'sim.js'].forEach(f => require(A(f)));
+['elm.js', 'dtc.js', 'pids.js', 'diag.js', 'modes.js', 'calc.js', 'sim.js'].forEach(f => require(A(f)));
 const P = globalThis.PSA;
 
 let fail = 0, pass = 0;
@@ -131,7 +131,7 @@ async function psaValues() {
   ok(F('03')([2]) === 'Kapalı döngü (normal)', 'yakıt sistemi metni');
   ok(new Set(P.PIDS.map(d => d.pid)).size === P.PIDS.length, 'PID tablosunda tekrar yok');
   ok(P.DEFAULT_LIVE.every(k => P.PIDS.some(d => d.key === k)), 'varsayılan seçim tabloda');
-  ok(P.C4_PRESETS.every(pr => pr.keys.every(k => P.PIDS.some(d => d.key === k))), 'C4 B7 hazır tabloları geçerli');
+  ok(P.C4_PRESETS.every(pr => pr.keys.every(k => P.PIDS.some(d => d.key === k) || P.calcByKey(k))), 'C4 B7 hazır tabloları geçerli');
   const vPt = P.decodeVin('VF7NCHNYTFY123456');
   ok(vPt && vPt.isB7 && /PureTech 130/.test(vPt.engine), 'VIN çözücü C4 B7 PureTech');
   ok(P.scaleDid([0x0A, 0x28], { scale: 0.001, dec: 2 }) === 2.6, 'DID formül ölçekleme (mbar -> bar)');
@@ -158,12 +158,185 @@ async function realCar() {
   ok(sup.has(0x0C), 'canlı veri PSA taramasından sonra çalışır');
 }
 
+async function obdModes() {
+  console.log('Birim: hazırlık / mod 06 / çoklu PID / sözlük');
+  const rd = P.decodeReadiness([0x81, 0x07, 0xE5, 0x24]);
+  ok(rd.mil && rd.count === 1 && !rd.diesel, 'PID 01: lamba + kod sayısı');
+  ok(rd.supported === 8 && rd.incomplete === 2, 'PID 01: 8 monitör, 2 eksik (' + rd.supported + '/' + rd.incomplete + ')');
+  ok(rd.monitors.find(m => m.name.includes('EVAP')).done === false && rd.monitors.find(m => m.id === 'm0').done, 'EVAP eksik, katalizör tamam');
+  ok(P.uasValue(0x16, 1200).v === 80 && P.uasValue(0x16, 1200).unit === '°C', 'UAS 0x16 sıcaklık ölçeği');
+  ok(P.uasValue(0x81, 0xFFFF).v === -1, 'UAS işaretli değer');
+  ok(Math.abs(P.uasValue(0x0B, 700).v - 0.7) < 1e-9, 'UAS 0x0B volt');
+  const t6 = P.parseMode06([0x46, 0xA2, 0x0C, 0x24, 0, 3, 0, 0, 0xFF, 0xFF, 0x01, 0x81, 0x81, 0xFF, 0xFE, 0xFF, 0xF0, 0x00, 0x10, 0x21, 0x84, 0x01, 0x02, 0x00, 0x00, 0x00, 0x01, 0x90]);
+  ok(t6.length === 3 && t6[0].tidName.includes('şimdiki') && t6[0].value === 3 && t6[0].pass, 'mod 06 tekleme kaydı');
+  ok(t6[1].value === -2 && t6[1].pass, 'mod 06 işaretli test geçti');
+  ok(t6[2].value === 512 && !t6[2].pass, 'mod 06 sınır dışı test (512 > 400)');
+  const mf = P.misfireSummary(t6);
+  ok(mf.cylinders.length === 1 && mf.cylinders[0].cyl === 1 && mf.cylinders[0].cur === 3 && mf.any, 'tekleme özeti');
+  const sp = P.splitMulti([0x41, 0x0C, 0x0D, 0x98, 0x05, 0x7B], new Set([0x0C, 0x05]));
+  ok(sp && P.toHex(sp[0x0C]) === '0D 98' && sp[0x05][0] === 0x7B, 'çoklu PID cevabı bölme');
+  ok(P.splitMulti([0x41, 0x0C, 0x0D, 0x98, 0x05], new Set([0x0C, 0x05])) === null, 'eksik çoklu cevap reddedilir');
+  ok(P.splitMulti([0x41, 0x0C, 0x0D, 0x98, 0x99, 0x01], new Set([0x0C, 0x05])) === null, 'bilinmeyen PID reddedilir');
+  const ipt = P.decodeIpt([312, 1250, 140, 300, 0, 0, 210, 300]);
+  ok(ipt.igncntr === 1250 && ipt.ratios.length === 2 && ipt.ratios[0].ratio === 0.467, 'IPT oranları');
+  // Sözlük
+  ok(Object.keys(P.DTC_DESC).length > 400, 'sözlükte ' + Object.keys(P.DTC_DESC).length + ' kod');
+  const ex = P.searchDtc('p0016-64').exact;
+  ok(ex && ex.full === 'P0016-64' && /makullük/.test(ex.ftbText) && /triger/.test(ex.hint), 'kod + hata tipi araması');
+  const kw = P.searchDtc('yağ basıncı').list.map(x => x.code);
+  ok(kw.includes('P0524') && kw.includes('P15A1'), 'kelime araması: ' + kw.slice(0, 6).join(','));
+  ok(/Ateşleme sistemi/.test(P.describe('P0399')), 'listede olmayan kod için aile açıklaması');
+  ok(/iletişim kaybı/.test(P.describe('U0199')) && /Modül ile iletişim/.test(P.describe('U0177')), 'U kodları');
+  ok(P.hintFor('P0557').includes('vakum'), 'PureTech vakum pompası ipucu');
+}
+
+async function obdModesE2E() {
+  console.log('Uçtan uca: donmuş kare, hazırlık, mod 06, mod 09, hızlı okuma');
+  const { elm, log } = mkPair({ obdDtc: true });
+  await elm.init();
+  const sup = await P.supportedPids(elm);
+  const rd = await P.readReadiness(elm, sup);
+  ok(rd.ok && rd.mil && rd.count === 1, 'hazırlık: lamba yanık, 1 kod');
+  ok(rd.cycle && rd.cycle.incomplete === 2, 'bu sürüş monitörleri (PID 41)');
+  ok(rd.counters.distClr === 320 && rd.counters.warmups === 12, 'silme sonrası sayaçlar');
+  const obd = await P.readObdCodes(elm);
+  ok(obd.kayitli.length === 1 && obd.kayitli[0].code === 'P0524' && obd.kayitli[0].hint, 'OBD P0524 + ipucu');
+  const ff = await P.readFreezeFrame(elm);
+  const fv = k => (ff.items.find(i => i.key === k) || {}).value;
+  ok(ff.ok && ff.dtc === 'P0524', 'donmuş kare kodu ' + ff.dtc);
+  ok(fv('obd:0C') === 4350 && fv('obd:05') === 97 && fv('obd:04') === 82 && fv('obd:5C') === 112 && fv('obd:0D') === 92, 'donmuş kare değerleri');
+  ok(fv('obd:03') === 'Açık döngü (yük / yakıt kesme)', 'donmuş kare yakıt sistemi metni');
+  const m6 = await P.readMode06(elm, {});
+  ok(m6.ok && m6.mids.join(',') === [1, 2, 0x21, 0xA1, 0xA2, 0xA3, 0xA4].join(','), 'mod 06 desteklenen MID listesi');
+  ok(m6.tests.length === 12 && m6.failed === 0, 'mod 06: 12 test, hepsi geçti (' + m6.tests.length + ')');
+  const c2 = m6.misfire.cylinders.find(c => c.cyl === 2);
+  ok(m6.misfire.cylinders.length === 3 && c2.cur === 5 && c2.avg10 === 2, 'silindir 2 tekleme sayacı');
+  const m6f = await P.readMode06(elm, { onlyMisfire: true });
+  ok(m6f.tests.length === 8, 'sadece tekleme MID\'leri');
+  const vi = await P.readVehicleInfo(elm);
+  ok(vi.ok && vi.ecus.length === 2, 'mod 09: motor + EAT6');
+  const e = vi.ecus[0];
+  ok(vi.vin === 'VF7NC5GZTFY000000' && e.calid[0] === 'DEMO-VD46-C4B7' && e.cvn[0] === '1A2B3C4D', 'VIN / CALID / CVN');
+  ok(e.name === 'ECM - EngineControl' && vi.ecus[1].name === 'TCM - TransmissionCtl', 'beyin adları');
+  ok(e.ipt && e.ipt.igncntr === 1250 && e.ipt.ratios.some(r => r.name.includes('Katalizör') && r.comp === 140), 'IPT sayaçları');
+  const mil = await P.readMilFast(elm);
+  ok(mil && mil.mil && mil.count === 1, 'kara kutu: hızlı lamba okuma');
+  const pend = await P.readPendingFast(elm);
+  ok(Array.isArray(pend) && pend.length === 0, 'kara kutu: bekleyen kod yok');
+  // Çoklu PID: tek tek okumayla aynı sonuç
+  const keys = ['0C', '05', '0D', '04', '0B', '42', '5C', '06', '07', '11'];
+  const defs = keys.map(k => P.PIDS.find(d => d.pid === k));
+  await P.selectEngineObd(elm);
+  const fast = await P.readPidsFast(elm, defs, {});
+  ok(elm.multiOk === true, 'çoklu PID destekleniyor');
+  ok(keys.every(k => fast['obd:' + k] != null), 'çoklu PID: tüm değerler geldi');
+  ok(fast['obd:42'] === 14.22 && fast['obd:5C'] > 85 && fast['obd:0C'] > 700, 'çoklu PID değerleri doğru');
+  ok(!log.some(l => l.includes('geç gelen')), 'geç cevap karışması yok');
+
+  const { elm: e2 } = mkPair({ multi: false });
+  await e2.init();
+  await P.selectEngineObd(e2);
+  const f2 = await P.readPidsFast(e2, defs, {});
+  ok(e2.multiOk === false && keys.every(k => f2['obd:' + k] != null), 'çoklu PID desteklemeyen araçta tek tek okumaya döner');
+
+  const { elm: e3 } = mkPair({});
+  await e3.init();
+  const ff0 = await P.readFreezeFrame(e3);
+  ok(ff0.ok && !ff0.dtc && !ff0.items.length, 'kayıtlı kod yokken donmuş kare boş');
+}
+
+function calcTests() {
+  console.log('Birim: hesaplanan değerler, yolculuk, performans, akü, yağ');
+  const C = k => P.calcByKey(k);
+  ok(C('calc:boost').f({ 'obd:0B': 180, 'obd:33': 100 }) === 0.8, 'turbo basıncı 0,8 bar');
+  ok(C('calc:boost').f({ 'obd:0B': 34, 'obd:33': 101 }) === -0.67, 'rölanti vakumu');
+  ok(C('calc:torque').f({ 'obd:62': 90, 'obd:63': 230 }) === 207, 'tork 207 Nm');
+  ok(C('calc:power').f({ 'obd:62': 90, 'obd:63': 230, 'obd:0C': 5000 }) === 147, 'güç 147 PS');
+  ok(C('calc:trim').f({ 'obd:06': 2.3, 'obd:07': -3.1 }) === -0.8, 'toplam trim');
+  ok(C('calc:fuelLh').f({ 'obd:10': 4, 'obd:44': 1 }) === 1.31, 'MAF ile L/sa');
+  ok(C('calc:fuelLh').f({ 'obd:5E': 2.5 }) === 2.5, 'PID 5E öncelikli');
+  const sd = C('calc:fuelLh').f({ 'obd:0B': 34, 'obd:0C': 820, 'obd:0F': 24 });
+  ok(sd > 0.8 && sd < 1.0, 'MAP ile tahmini rölanti tüketimi ' + sd);
+  ok(C('calc:l100').f({ 'obd:5E': 4, 'obd:0D': 80 }) === 5, 'L/100 km');
+  ok(C('calc:l100').f({ 'obd:5E': 1, 'obd:0D': 0 }) === null, 'dururken L/100 yok');
+  ok(C('calc:kmh1000').f({ 'obd:0C': 2520, 'obd:0D': 120 }) === 47.6, '1000 devirde hız');
+  const sup = new Set([0x0B, 0x0C, 0x0D, 0x0F]);
+  ok(P.fuelDeps(sup).join() === 'obd:0B,obd:0C,obd:0F' && C('calc:torque').deps(sup) === null, 'bağımlılık seçimi');
+  ok(C('calc:trim').warn(16) && !C('calc:trim').warn(5), 'trim uyarısı');
+  // Yolculuk
+  const T = P.newTrip();
+  for (let i = 0; i < 720; i++) P.tripStep(T, { 'obd:0D': 60, 'obd:5E': 5 }, 5);
+  const ts = P.tripSummary(T, '45,50');
+  ok(ts.dist === 60 && ts.fuel === 5 && ts.l100 === 8.3 && ts.avgSpeed === 60 && ts.cost === 227.5, 'yolculuk özeti ' + JSON.stringify(ts));
+  ok(P.tripStep(P.newTrip(), { 'obd:0D': 100 }, 60).dist < 0.15, 'uzun aralık sınırlandı');
+  // Performans
+  const run = (id, fn, t1, dt) => { const r = new P.PerfRun(P.PERF_TESTS.find(x => x.id === id)); for (let t = 0; t <= t1 && r.state !== 'done' && r.state !== 'abort'; t = +(t + (dt || 0.1)).toFixed(3)) r.push(t, fn(t)); return r; };
+  const a = run('0-100', t => (t < 1 ? 0 : Math.round(10 * (t - 1))), 20);
+  ok(a.state === 'done' && Math.abs(a.result.time - 9.95) < 0.06, '0-100: ' + (a.result && a.result.time) + ' sn');
+  const q = run('402m', t => (t < 1 ? 0 : Math.round(10 * (t - 1))), 30);
+  ok(q.state === 'done' && Math.abs(q.result.time - 17.0) < 0.2 && q.result.speed >= 165, '402 m: ' + (q.result && q.result.time) + ' sn, ' + (q.result && q.result.speed) + ' km/s');
+  const b = run('100-0', t => Math.max(0, Math.round(110 - 10 * t)), 20);
+  ok(b.state === 'done' && Math.abs(b.result.time - 9.95) < 0.1 && Math.abs(b.result.dist - 138) < 5, '100-0: ' + (b.result && b.result.time) + ' sn, ' + (b.result && b.result.dist) + ' m');
+  const m = run('80-120', t => (t < 2 ? 70 : Math.round(70 + 8 * (t - 2))), 20);
+  ok(m.state === 'done' && Math.abs(m.result.time - 5) < 0.06, '80-120: ' + (m.result && m.result.time));
+  const ab = run('0-100', t => (t < 1 ? 0 : t < 5 ? Math.round(10 * (t - 1)) : 20), 20);
+  ok(ab.state === 'abort', 'gaz bırakılınca iptal');
+  const nr = run('0-100', () => 30, 5);
+  ok(nr.state === 'arm', 'durmadan 0-100 başlamaz');
+  // Akü
+  ok(P.batterySoc(12.65) === 100 && P.batterySoc(12.24) === 50 && P.batterySoc(11.5) === 0, 'doluluk tablosu');
+  const ca = P.crankAnalyze([[0, 12.5], [0.1, 12.5], [0.2, 12.4], [0.3, 10.1], [0.4, 10.4], [0.6, 13.9]]);
+  ok(ca.crank && ca.min === 10.1 && P.crankVerdict(ca.min).lvl === 'ok', 'marş analizi');
+  ok(P.crankVerdict(9.8).lvl === 'warn' && P.crankVerdict(9.2).lvl === 'bad', 'marş eşikleri');
+  ok(P.crankAnalyze([[0, 12.5], [1, 12.5], [2, 12.4]]).min === null, 'marş yoksa en düşük değer yok');
+  ok(P.chargeVerdict(14.1).lvl === 'ok' && P.chargeVerdict(12.9).lvl === 'warn' && P.chargeVerdict(12.4).lvl === 'bad' && P.chargeVerdict(15.4).lvl === 'bad', 'şarj eşikleri');
+  // Yağ tüketimi ve tarih
+  const oc = P.oilConsumption([{ km: '174.000', liters: '0,5' }, { km: '170.000', liters: '0' }, { km: '172000', liters: '0.4' }]);
+  ok(oc.seg.length === 2 && oc.seg[0].rate === 0.2 && oc.seg[1].rate === 0.25 && oc.rate === 0.23 && oc.totalKm === 4000, 'yağ tüketimi ' + JSON.stringify(oc));
+  ok(P.parseTrDate('20.12.2026') === new Date(2026, 11, 20).getTime() && P.parseTrDate('2026-12-20') === new Date(2026, 11, 20).getTime(), 'tarih çözümü');
+  ok(P.parseTrDate('11.2026') === new Date(2026, 10, 15).getTime() && P.parseTrDate('dün') === null, 'ay.yıl tarihi');
+}
+
+function healthTests() {
+  console.log('Birim: motor sağlık analizi kuralları');
+  const rep = (v, n) => Array.from({ length: n || 40 }, (_, i) => (typeof v === 'function' ? v(i) : v));
+  const idle = {
+    'obd:0C': rep(i => 800 + (i % 2 ? 10 : -10)), 'obd:05': rep(90), 'obd:5C': rep(95), 'obd:06': rep(8), 'obd:07': rep(10),
+    'obd:42': rep(14.1), 'obd:23': rep(60), 'obd:14': rep(i => (i % 4 < 2 ? 0.15 : 0.8)), 'obd:15': rep(0.7), 'obd:0B': rep(34)
+  };
+  const rev = { 'obd:0C': rep(2500, 25), 'obd:06': rep(1, 25), 'obd:07': rep(2, 25), 'obd:14': rep(i => (i % 4 < 2 ? 0.15 : 0.8), 25), 'obd:15': rep(0.7, 25) };
+  const r = P.analyzeHealth({ idle, rev, readiness: { ok: true, mil: true, count: 1, incomplete: 0 }, codes: { kayitli: [{ code: 'P0524', desc: 'x' }], bekleyen: [], kayitliOk: true },
+    misfire: { ok: true, misfire: { cylinders: [{ cyl: 1, cur: 0, avg10: 0 }, { cyl: 2, cur: 4, avg10: 1 }, { cyl: 3, cur: 0, avg10: 0 }] } } });
+  const t = x => r.findings.find(f => f.title === x);
+  ok(r.findings[0].lvl === 'bad', 'en ciddi bulgu başta');
+  ok(t('Arıza lambası yanıyor') && t('Karışım fakir') && t('Karışım fakir').lvl === 'bad', 'fakir karışım (+18%) sorun');
+  ok(/hava kaçağı/.test(t('Karışım fakir').text), 'devirle düzelen fakirlik = hava kaçağı');
+  ok(t('Rölanti kararlı') && t('Şarj normal') && t('Yakıt rayı basıncı normal') && t('Soğutma suyu normal'), 'normal bulgular');
+  ok(t('Ön oksijen sensörü çalışıyor') && t('Katalizör normal görünüyor'), 'oksijen sensörü ve katalizör');
+  ok(t('Tekleme sayıldı') && /Silindir 2: 4/.test(t('Tekleme sayıldı').text), 'tekleme bulgusu');
+  const r2 = P.analyzeHealth({ idle: { 'obd:0C': rep(i => 800 + (i % 2 ? 90 : -90)), 'obd:05': rep(50), 'obd:1F': rep(1200), 'obd:06': rep(-6), 'obd:07': rep(-9),
+    'obd:14': rep(0.45), 'obd:42': rep(12.5) } });
+  const t2 = x => r2.findings.find(f => f.title === x);
+  ok(t2('Rölanti dalgalı') && t2('Motor ısınmıyor') && t2('Karışım zengin') && t2('Şarj etmiyor') && t2('Ön oksijen sensörü hareketsiz'), 'arıza senaryosu bulguları: ' + r2.findings.map(f => f.title).join(' | '));
+  const r3 = P.analyzeHealth({ idle: { 'obd:0C': rep(0), 'obd:06': rep(0), 'obd:07': rep(0) } });
+  ok(r3.findings.some(f => f.title === 'Motor çalışmıyor') && !r3.findings.some(f => /Karışım/.test(f.title)), 'motor kapalıyken karışım değerlendirilmez');
+  // Sürüş döngüsü (demo)
+  const sim = new P.SimElm(() => {}, { drive: true });
+  const st = sim.state(25 + 9.53);
+  ok(Math.abs(st.spd - 100) <= 1 && st.rpm > 2000, 'demo sürüş döngüsü 0-100 ≈ 9,5 sn');
+  ok(sim.state(50).spd >= 119 && sim.state(50).rpm === sim.state(50).spd * 21, 'demo seyir 120 km/s');
+}
+
 (async () => {
   await unit();
   await e2e({}, 'normal adaptör');
   await e2e({ fcSupported: false }, 'akış kontrolü desteklemeyen klon');
   await realCar();
   await psaValues();
+  await obdModes();
+  await obdModesE2E();
+  calcTests();
+  healthTests();
   { const { elm } = mkPair({}); await elm.init(); const sc = { ecus: [], obd: await P.readObdCodes(elm) };
     for (const e of P.ECUS) sc.ecus.push(await P.readEcu(elm, e));
     ok(!P.psaBlocked(sc), 'normal araçta pin uyarısı çıkmaz'); }

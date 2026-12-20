@@ -6,7 +6,17 @@ const N = window.Native || {
   hasBtPermission: () => true, requestBtPermission() {}, btAvailable: () => false, btEnabled: () => false,
   btEnable() {}, openBtSettings() {}, openAppSettings() {}, btBonded: () => '[]', btScan() {}, btConnect() {},
   btSend() {}, btDisconnect() {}, btConnected: () => false, keepScreenOn() {}, setBarColor() {},
-  exportFile(n, c) { console.log(n, c); }, shareText(t) { console.log(t); }, version: () => 'önizleme'
+  exportFile(n, c) { console.log(n, c); }, shareText(t) { console.log(t); }, version: () => 'önizleme',
+  vibrate(p) { try { if (navigator.vibrate) navigator.vibrate(String(p || '300').split(',').map(Number)); } catch (e) { /* */ } },
+  speak(t) { try { const u = new SpeechSynthesisUtterance(t); u.lang = 'tr-TR'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { /* */ } },
+  beep() { if (window.webBeep) window.webBeep(); },
+  importFile() {
+    const i = document.createElement('input');
+    i.type = 'file'; i.accept = '.json,application/json';
+    i.onchange = () => { const f = i.files[0]; if (f) f.text().then(t => window.NativeCb('fileImport', t)); };
+    i.click();
+  },
+  printHtml(t, html) { const w = window.open(''); if (w) { w.document.write(html); w.document.close(); w.print(); } }
 };
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,13 +29,21 @@ const THEMES = [
 ];
 
 const MAINT_DEF = [
-  { id: 'yag', name: 'Motor yağı & filtre', rec: '10.000 km · 0W-30 B71 2312', warnKm: 10000 },
-  { id: 'triger', name: 'Yağlı triger kayışı', rec: '60.000 km / 5 yıl (PureTech)', warnKm: 60000 },
+  { id: 'yag', name: 'Motor yağı & filtre', rec: '10.000 km · 0W-30 B71 2312', warnKm: 10000, warnDays: 365 },
+  { id: 'triger', name: 'Yağlı triger kayışı', rec: '60.000 km / 5 yıl (PureTech)', warnKm: 60000, warnDays: 1825 },
+  { id: 'devirdaim', name: 'Devirdaim (su pompası)', rec: 'Triger ile birlikte', warnKm: 60000 },
+  { id: 'karter', name: 'Karter & yağ süzgeci temizliği', rec: 'PureTech: triger değişiminde kontrol', warnKm: 60000 },
   { id: 'buji', name: 'İridyum bujiler', rec: '30.000 km (3 silindir)', warnKm: 30000 },
   { id: 'eat6', name: 'EAT6 şanzıman yağı', rec: '60.000 km · Aisin AW-1', warnKm: 60000 },
-  { id: 'filtre', name: 'Hava & polen filtresi', rec: '15.000 km · Yıllık bakım', warnKm: 15000 },
+  { id: 'filtre', name: 'Hava & polen filtresi', rec: '15.000 km · Yıllık bakım', warnKm: 15000, warnDays: 365 },
+  { id: 'fren', name: 'Fren hidroliği', rec: '2 yılda bir (DOT 4)', warnKm: 0, warnDays: 730 },
+  { id: 'antifriz', name: 'Antifriz', rec: 'Seviye her bakımda kontrol', warnKm: 0 },
+  { id: 'amortisor', name: 'Amortisörler', rec: 'Her bakımda kontrol', warnKm: 0 },
   { id: 'aku', name: 'Akü (EFB / AGM)', rec: 'Start-Stop uyumlu akü', warnKm: 0 }
 ];
+
+function load(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* yer yok */ } }
 
 const S = {
   view: 'baglan', conn: false, demo: false, state: 'off', stateText: 'Bağlı değil',
@@ -38,11 +56,19 @@ const S = {
   },
   scanList: [], scanning: false, log: [],
   reports: load('psa_reports', []), km: load('psa_km', ''), devName: '',
-  maint: load('psa_maint', {})
+  maint: load('psa_maint', {}), maintLog: load('psa_maint_log', []),
+  tests: load('psa_tests', []), oil: load('psa_oil', []), lastDev: load('psa_last_dev', null),
+  t: {}, hud: false, hudKeys: [], detailKey: null, reconnN: 0, resumeLive: false, cmdHist: load('psa_cmd_hist', [])
 };
 
-function load(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
-function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* yer yok */ } }
+// Ayarlar ve kullanıcı uyarı sınırları
+const SET = Object.assign({
+  autoConn: false, reconn: true, multi: true, watch: true,
+  beep: true, vib: true, tts: false, hudMirror: false, fuelPrice: '', disp: 1199
+}, load('psa_set', {}));
+function saveSet() { save('psa_set', SET); }
+const THR = load('psa_thr', {});
+const HIST_MAX = 300;
 
 /* ---------- C4 B7 Kadran Teması ---------- */
 function applyTheme(id, silent) {
@@ -100,6 +126,7 @@ function modal(title, html, btns) {
 }
 const ask = (title, html, yes, cls) => modal(title, html, [{ t: 'Vazgeç', v: false }, { t: yes || 'Evet', v: true, cls: cls || 'pri' }]);
 window.onBack = () => {
+  if (S.hud) { closeHud(); return true; }
   if (!$('#modal').hidden) { closeModal(false); return true; }
   if (S.view !== 'baglan') { go('baglan'); return true; }
   return false;
@@ -169,6 +196,11 @@ async function afterConnect() {
   } else {
     setState('on', (S.demo ? 'Demo · ' : '') + (r.carOk ? 'C4 B7 bağlı' : 'Adaptör bağlı'));
     if (!r.carOk) toast('Araç cevap vermedi. Kontağı açıp "Tekrar dene"ye bas.', 4000);
+    S.reconnN = 0;
+    if (r.carOk && S.resumeLive) {
+      S.resumeLive = false;
+      if (S.view === 'canli' || (S.live.trip || S.live.bb)) { render(); startLive(); return; }
+    }
   }
   render();
 }
@@ -179,11 +211,26 @@ function connectDevice(addr, name, ble) {
   if (S.elm) S.elm.flush();
   S.demo = false; S.sim = null; S.devName = name;
   S.live.sup = null; S.live.tcuSup = null;
+  S.lastDev = { addr, name, ble: !!ble };
+  save('psa_last_dev', S.lastDev);
   makeElm(c => N.btSend(c));
   setState('busy', name + ' bağlanıyor…');
   addLog('#', 'Bağlanılıyor: ' + name + ' (' + addr + ')' + (ble ? ' BLE' : ''));
   N.btConnect(addr, !!ble);
   render();
+}
+
+// Bağlantı beklenmedik koparsa son adaptöre en fazla 3 kez yeniden bağlan
+function scheduleReconnect() {
+  if (!SET.reconn || !S.lastDev || S.demo || S.reconnN >= 3) { S.reconnN = 0; return; }
+  S.reconnN++;
+  const n = S.reconnN;
+  setState('busy', 'Yeniden bağlanılıyor (' + n + '/3)…');
+  setTimeout(() => {
+    if (S.conn || S.demo || S.reconnN !== n) return;
+    addLog('#', 'Yeniden bağlanma denemesi ' + n);
+    connectDevice(S.lastDev.addr, S.lastDev.name, S.lastDev.ble);
+  }, 3500);
 }
 
 function startDemo() {
@@ -192,7 +239,8 @@ function startDemo() {
   if (S.elm) S.elm.flush();
   S.demo = true; S.conn = true; S.devName = 'C4 B7 Demo';
   S.live.sup = null; S.live.tcuSup = null;
-  S.sim = new P.SimElm(t => S.elm && S.elm.onData(t));
+  S.reconnN = 0;
+  S.sim = new P.SimElm(t => S.elm && S.elm.onData(t), { drive: true, obdDtc: true });
   makeElm(c => S.sim.send(c));
   addLog('#', 'Demo modu başladı (C4 B7 simülasyonu)');
   afterConnect();
@@ -204,6 +252,7 @@ function disconnect() {
   if (!S.demo) N.btDisconnect();
   S.conn = false; S.demo = false; S.init = null; S.elm = null; S.sim = null;
   S.live.sup = null; S.live.tcuSup = null;
+  S.reconnN = 0; S.resumeLive = false;
   setState('off', 'Bağlı değil');
   render();
 }
@@ -213,22 +262,36 @@ window.NativeCb = (ev, p) => {
   if (ev === 'btConnected') { S.conn = true; addLog('#', 'Bluetooth bağlandı (' + p + ')'); afterConnect(); return; }
   if (ev === 'btDisconnected') {
     if (S.demo) return;
+    const wasLive = S.live.on;
     stopLive(); if (S.elm) S.elm.flush();
     S.conn = false; S.init = null; setState('off', 'Bağlantı koptu');
     addLog('#', 'Bağlantı kapandı (' + p + ')');
-    if (p !== 'user') toast('Bluetooth bağlantısı koptu');
+    if (p !== 'user') {
+      toast('Bluetooth bağlantısı koptu');
+      if (SET.reconn && S.lastDev) { S.resumeLive = S.resumeLive || wasLive; scheduleReconnect(); }
+    }
     render(); return;
   }
-  if (ev === 'btError') { addLog('!', p); if (!S.conn) setState('off', 'Bağlanamadı'); toast(p, 4000); render(); return; }
+  if (ev === 'btError') {
+    addLog('!', p);
+    if (!S.conn) setState('off', 'Bağlanamadı');
+    toast(p, 4000);
+    if (!S.conn && S.reconnN > 0) scheduleReconnect();
+    render(); return;
+  }
   if (ev === 'scan') { try { const d = JSON.parse(p); if (!S.scanList.some(x => x.address === d.address)) S.scanList.push(d); } catch (e) { /* */ } if (S.view === 'baglan') render(); return; }
   if (ev === 'scanDone') { S.scanning = false; if (S.view === 'baglan') render(); return; }
   if (ev === 'perm') { if (p === 'bt:ok') toast('Bluetooth izni verildi'); else toast('Bluetooth izni verilmedi', 3500); render(); return; }
+  if (ev === 'fileImport') { handleImport(p); return; }
   if (ev === 'file') { if (p === 'exported') toast('Dosya kaydedildi'); else if (p.startsWith('error')) toast('Kaydedilemedi: ' + p.slice(6)); }
 };
 
 /* ---------- Sekmeler ---------- */
 function go(v) {
-  if (v !== 'canli') stopLive();
+  const L = S.live;
+  // Yolculuk veya kara kutu açıksa canlı veri başka sekmede de sürer
+  const bg = L.on && ((L.trip && L.trip.on) || (L.bb && L.bb.on));
+  if (v !== 'canli' && !bg) stopLive();
   S.view = v;
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   render();
@@ -238,8 +301,14 @@ document.querySelectorAll('.tabs button').forEach(b => { b.onclick = () => go(b.
 
 function render() {
   const v = S.view;
-  const html = v === 'baglan' ? vBaglan() : v === 'ariza' ? vAriza() : v === 'canli' ? vCanli() : v === 'rapor' ? vRapor() : vLog();
-  $('#view').innerHTML = html;
+  const html = v === 'baglan' ? vBaglan() : v === 'ariza' ? vAriza() : v === 'canli' ? vCanli() : v === 'rapor' ? vRapor()
+    : v === 'testler' ? vTestler() : v === 'ayarlar' ? vAyarlar() : vLog();
+  const L = S.live;
+  const bgBar = L.on && v !== 'canli'
+    ? '<div class="bgbar"><span class="led on"></span><span class="sp">Canlı veri arka planda' + (L.trip ? ' · yolculuk' : '') + (L.bb ? ' · kara kutu' : '') + '</span>' +
+      '<button type="button" class="btn xs soft" onclick="go(\'canli\')">Aç</button><button type="button" class="btn xs red" onclick="stopLive();render()">Durdur</button></div>'
+    : '';
+  $('#view').innerHTML = bgBar + html;
   if (v === 'log') { const t = $('#term'); if (t) t.scrollTop = t.scrollHeight; }
 }
 
@@ -328,6 +397,11 @@ function vBaglan() {
     else if (!N.hasBtPermission()) h += '<div class="info">Adaptöre bağlanmak için Bluetooth izni gerekiyor.</div><button class="btn pri big" type="button" onclick="N.requestBtPermission()">Bluetooth İzni Ver</button>';
     else if (!N.btEnabled()) h += '<div class="info">Bluetooth kapalı.</div><button class="btn pri big" type="button" onclick="N.btEnable()">Bluetooth\'u Aç</button>';
     else {
+      if (S.lastDev) {
+        h += '<div class="item obd-hl last-dev"><div class="sp"><div class="mute small">Son kullanılan adaptör</div><b>' + esc(S.lastDev.name) + '</b>' + (S.lastDev.ble ? ' <span class="pill acc">BLE</span>' : '') +
+          '<div class="mute small mono">' + esc(S.lastDev.addr) + '</div></div>' +
+          '<button type="button" class="btn pri" data-conn-addr="' + esc(S.lastDev.addr) + '" data-conn-name="' + esc(S.lastDev.name) + '" data-conn-ble="' + (S.lastDev.ble ? 1 : 0) + '">Hızlı Bağlan</button></div>';
+      }
       let dev = [];
       try { dev = JSON.parse(N.btBonded() || '[]'); } catch (e) { dev = []; }
       const isObd = n => /obd|elm|v-?link|vgate|icar|scan|konnwei|carista/i.test(String(n || ''));
@@ -365,7 +439,8 @@ function bleScan() {
 /* ---------- Arızalar ---------- */
 function ready() {
   if (!S.conn || !S.elm || !S.init || !S.init.ok) { toast('Önce adaptöre bağlan'); go('baglan'); return false; }
-  if (S.busy) { toast('Bir işlem sürüyor, bekle'); return false; }
+  // Canlı veri meşgul ediyorsa işlemi başlatan fonksiyon önce stopLiveWait() ile durdurur
+  if (S.busy && !S.live.on) { toast('Bir işlem sürüyor, bekle'); return false; }
   return true;
 }
 
@@ -383,21 +458,36 @@ function setProg(p, text) {
 
 async function fullScan() {
   if (!ready()) return;
-  stopLive();
+  await stopLiveWait();
   S.busy = true; N.keepScreenOn(true);
   const km = ($('#km') && $('#km').value.trim()) || S.km;
   S.km = km; save('psa_km', km);
   S.prog = { p: 0, text: 'Başlatılıyor…' };
   render();
   const res = { date: Date.now(), km, demo: S.demo, adapter: S.init.version, voltage: S.init.voltage, fcOk: S.init.fcOk, vin: '', mil: null, ecus: [], obd: null };
-  const steps = P.ECUS.length + 3;
+  const steps = P.ECUS.length + 6;
   let n = 0;
   try {
-    setProg(0.05, 'Şase numarası okunuyor…');
+    setProg(0.03, 'Şase numarası okunuyor…');
     res.vin = await P.readVin(S.elm);
-    res.mil = await P.readMil(S.elm);
+    setProg(++n / steps, 'Muayene hazırlık monitörleri okunuyor…');
+    try {
+      if (!S.live.sup) S.live.sup = await P.supportedPids(S.elm);
+      res.ready = await P.readReadiness(S.elm, S.live.sup);
+      if (res.ready && res.ready.ok) res.mil = { mil: res.ready.mil, count: res.ready.count };
+    } catch (e) { addLog('!', 'Hazırlık: ' + e.message); }
+    if (!res.mil) res.mil = await P.readMil(S.elm);
     setProg(++n / steps, 'Standart OBD kodları okunuyor…');
     res.obd = await P.readObdCodes(S.elm);
+    n++;
+    if (res.obd.kayitli.length || res.obd.bekleyen.length || (res.mil && res.mil.count)) {
+      setProg(n / steps, 'Donmuş kare (arıza anı verileri) okunuyor…');
+      try { res.ff = await P.readFreezeFrame(S.elm); } catch (e) { addLog('!', 'Donmuş kare: ' + e.message); }
+    }
+    setProg(++n / steps, 'Tekleme sayaçları (mod 06) okunuyor…');
+    try { res.misfire = await P.readMode06(S.elm, { onlyMisfire: true }); } catch (e) { addLog('!', 'Mod 06: ' + e.message); }
+    setProg(++n / steps, 'Motor beyni yazılım kimliği okunuyor…');
+    try { const vi = await P.readVehicleInfo(S.elm, { engineOnly: true }); if (vi.ok && vi.ecus[0]) res.calid = vi.ecus[0].calid; } catch (e) { addLog('!', 'Mod 09: ' + e.message); }
     n++;
     for (const e of P.ECUS) {
       setProg(n / steps, e.name + ' taranıyor…');
@@ -422,6 +512,7 @@ async function fullScan() {
 
 async function rescanEcu(id) {
   if (!ready()) return;
+  await stopLiveWait();
   const e = P.ECUS.find(x => x.id === id);
   S.busy = true; S.prog = { p: .5, text: e.name + ' okunuyor…' }; render();
   try {
@@ -433,6 +524,7 @@ async function rescanEcu(id) {
 
 async function clearOne(id) {
   if (!ready() || !S.scan) return;
+  await stopLiveWait();
   const e = P.ECUS.find(x => x.id === id);
   const r = S.scan.ecus.find(x => x.id === id);
   let warn = 'Arıza hafızası silinir. Kodlar raporlara otomatik kaydedildi, istersen ustaya paylaşabilirsin.';
@@ -450,10 +542,12 @@ async function clearOne(id) {
 
 async function clearAll() {
   if (!ready() || !S.scan) return;
+  await stopLiveWait();
   const withCodes = S.scan.ecus.filter(x => x.dtcs.length);
   if (!withCodes.length && !(S.scan.obd && S.scan.obd.kayitli.length)) { toast('Silinecek kod yok'); return; }
   const crit = withCodes.filter(x => P.ECUS.find(e => e.id === x.id).critical);
-  let html = 'Kod bulunan <b>' + withCodes.length + '</b> beynin arıza hafızası silinecek. Mevcut liste raporlarda saklı.';
+  let html = 'Kod bulunan <b>' + withCodes.length + '</b> beynin arıza hafızası ve standart OBD kodları silinecek. Mevcut liste raporlarda saklı.' +
+    '<div class="info">OBD kodları silinince donmuş kare ve muayene hazırlık monitörleri de sıfırlanır; monitörler birkaç normal sürüşte tamamlanır. Emisyon ölçümünden hemen önce silme.</div>';
   if (crit.length) html += '<div class="warn">' + crit.map(x => esc(x.name)).join(', ') + ' güvenlik sistemidir. Onarım yapılmadan silmeyin.</div>';
   if (!await ask('Tüm kodları sil', html, 'Hepsini sil', 'red')) return;
   S.busy = true; S.prog = { p: 0, text: 'Siliniyor…' }; render();
@@ -604,10 +698,34 @@ function vAriza() {
   if (!S.busy) h += '<div class="row" style="margin-top:11px"><button type="button" class="btn sm soft" onclick="shareScan()">Raporu Paylaş</button><span class="sp"></span><button type="button" class="btn sm red" onclick="clearAll()">Tüm Kodları Sil</button></div>';
   h += '</div>';
 
+  // Standart OBD bölümü (pin 6/14): kodlar + donmuş kare + hazırlık + tekleme sayaçları
+  let obdH = '';
+  if (sc.obd) {
+    const o = sc.obd;
+    obdH += '<div class="card"><h2>Standart OBD Kodları</h2><div class="mute small">Genel OBD-II mod 03 / 07 / 0A yanıtı (motor ve EAT6).</div>';
+    [['kayitli', 'Kayıtlı (03)'], ['bekleyen', 'Bekleyen (07)'], ['kalici', 'Kalıcı (0A)']].forEach(([k, t]) => {
+      obdH += '<div style="margin-top:8px"><b>' + t + ':</b> ' + (!o[k + 'Ok'] ? '<span class="mute">cevap yok</span>' : !o[k].length ? '<span class="pill ok">temiz</span>' :
+        o[k].map(c => {
+          const hint = c.hint || P.hintFor(c.code);
+          return '<div class="dtc gecmis" style="margin-top:6px"><span class="c">' + esc(c.code) + '</span> <span class="pill">' + esc(c.src) + '</span><div class="d">' + esc(c.desc) + '</div>' +
+            (hint ? '<div class="hint"><b>C4 B7 Teşhis İpucu:</b> ' + esc(hint) + '</div>' : '') + '</div>';
+        }).join('')) + '</div>';
+    });
+    obdH += '</div>';
+  }
+  if (sc.ff && sc.ff.ok && (sc.ff.dtc || sc.ff.items.length)) obdH += ffCardHtml(sc.ff);
+  if (sc.ready && sc.ready.ok) obdH += '<div class="card"><h2>Muayene Hazırlık Monitörleri</h2>' + readinessHtml(sc.ready) + '</div>';
+  if (sc.misfire && sc.misfire.ok && sc.misfire.misfire && sc.misfire.misfire.cylinders.length) {
+    obdH += '<div class="card"><h2>Tekleme Sayaçları (Mod 06)</h2><div class="mute small">Motor beyninin silindir bazında saydığı ateşleme hataları.</div>' + misfireHtml(sc.misfire) + '</div>';
+  }
+  if (sc.calid && sc.calid.length) obdH += '<div class="card"><div class="kv"><b>Motor beyni yazılımı (CALID)</b><span class="mono">' + sc.calid.map(esc).join('<br>') + '</span></div></div>';
+
   if (sc.psaBlocked) {
     h += '<div class="card"><h2>PSA Beyinlerine Ulaşılamadı</h2>' +
       '<div class="warn">Araç standart OBD\'ye cevap verdi ama hiçbir PSA üretici beyni cevap vermedi. Bu araçta PSA tanı hattı (Diagbox hattı) OBD soketinin <b>3 ve 8 numaralı pinlerinde</b>; standart ELM327 ise sadece <b>6 ve 14</b>\'e bağlıdır.</div>' +
-      '<div class="mute">Çözüm: 3/8 pinlerini 6/14\'e yönlendiren PSA ara kablosu. Not: Canlı veri sekmesinde standart OBD ve <b>7E0/7E1 UDS tarayıcısı</b> ara kablo olmadan da çalışır!</div></div>';
+      '<div class="mute">Çözüm: 3/8 pinlerini 6/14\'e yönlendiren PSA ara kablosu. Aşağıdaki standart OBD bölümü, Canlı sekmesi, Testler sekmesi ve <b>7E0/7E1 UDS tarayıcısı</b> ara kablo olmadan da çalışır.</div></div>';
+    h += obdH;
+    obdH = '';
   }
 
   const order = sc.ecus.slice().sort((a, b) => (b.dtcs.length - a.dtcs.length) || ((b.present ? 1 : 0) - (a.present ? 1 : 0)));
@@ -635,17 +753,7 @@ function vAriza() {
       '<div class="small">' + none.map(r => esc(r.name)).join(' · ') + '</div></details>';
   }
   h += '</div>';
-
-  if (sc.obd) {
-    const o = sc.obd;
-    h += '<div class="card"><h2>Standart OBD Kodları</h2><div class="mute small">Genel OBD-II mod 03 / 07 / 0A yanıtı.</div>';
-    [['kayitli', 'Kayıtlı (03)'], ['bekleyen', 'Bekleyen (07)'], ['kalici', 'Kalıcı (0A)']].forEach(([k, t]) => {
-      h += '<div style="margin-top:8px"><b>' + t + ':</b> ' + (!o[k + 'Ok'] ? '<span class="mute">cevap yok</span>' : !o[k].length ? '<span class="pill ok">temiz</span>' :
-        o[k].map(c => '<div class="dtc gecmis" style="margin-top:6px"><span class="c">' + esc(c.code) + '</span> <span class="pill">' + esc(c.src) + '</span><div class="d">' + esc(c.desc) + '</div></div>').join('')) + '</div>';
-    });
-    h += '</div>';
-  }
-  return h;
+  return h + obdH;
 }
 
 /* ---------- Raporlar & C4 B7 Bakım Takibi ---------- */
@@ -672,7 +780,21 @@ function reportText(sc) {
     const f = k => !sc.obd[k + 'Ok'] ? 'cevap yok' : sc.obd[k].length ? sc.obd[k].map(c => c.code).join(', ') : 'yok';
     L.push('');
     L.push('OBD standart — kayıtlı: ' + f('kayitli') + ' | bekleyen: ' + f('bekleyen') + ' | kalıcı: ' + f('kalici'));
+    sc.obd.kayitli.concat(sc.obd.bekleyen).forEach(c => L.push('  ' + c.code + '  ' + c.desc));
   }
+  if (sc.ff && sc.ff.dtc) {
+    L.push('');
+    L.push('Donmuş kare (' + sc.ff.dtc + ' kaydedildiğinde):');
+    sc.ff.items.forEach(i => L.push('  ' + i.name + ': ' + String(i.value).replace('.', ',') + ' ' + i.unit));
+  }
+  if (sc.ready && sc.ready.ok) {
+    const inc = sc.ready.monitors.filter(m => m.sup && !m.done).map(m => m.name);
+    L.push('Hazırlık monitörleri: ' + (sc.ready.supported - sc.ready.incomplete) + '/' + sc.ready.supported + ' tamam' + (inc.length ? ' (eksik: ' + inc.join(', ') + ')' : ''));
+  }
+  if (sc.misfire && sc.misfire.ok && sc.misfire.misfire && sc.misfire.misfire.cylinders.length) {
+    L.push('Tekleme sayaçları (bu sürüş / son 10 ort.): ' + sc.misfire.misfire.cylinders.map(c => 'S' + c.cyl + ' ' + (c.cur == null ? '-' : c.cur) + '/' + (c.avg10 == null ? '-' : c.avg10)).join(', '));
+  }
+  if (sc.calid && sc.calid.length) L.push('Motor yazılımı (CALID): ' + sc.calid.join(', '));
   return L.join('\n');
 }
 
@@ -688,49 +810,50 @@ function shareScan() { if (S.scan) N.shareText(reportText(S.scan)); }
 function editMaint(id) {
   const def = MAINT_DEF.find(x => x.id === id);
   const cur = S.maint[id] || { km: '', date: '', note: '' };
+  const hist = S.maintLog.filter(x => x.id === id).slice(0, 6);
   modal(def.name,
-    '<div class="mute small" style="margin-bottom:8px">Öneri: ' + esc(def.rec) + '</div>' +
+    '<div class="mute small" style="margin-bottom:8px">Öneri: ' + esc(def.rec) + (def.warnDays ? ' · hatırlatma ' + Math.round(def.warnDays / 30) + ' ay' : '') + '</div>' +
     '<label class="small mute">Yapılan km</label><input id="mkKm" class="grow" style="width:100%;margin:4px 0 8px" inputmode="numeric" placeholder="Ör. 95000" value="' + esc(cur.km || '') + '">' +
-    '<label class="small mute">Tarih</label><input id="mkDate" class="grow" style="width:100%;margin:4px 0 8px" placeholder="Ör. 11.2026" value="' + esc(cur.date || '') + '">' +
-    '<label class="small mute">Not</label><input id="mkNote" class="grow" style="width:100%;margin:4px 0" placeholder="Marka / usta notu" value="' + esc(cur.note || '') + '">',
+    '<label class="small mute">Tarih</label><div class="row nowrap" style="margin:4px 0 8px"><input id="mkDate" class="grow" placeholder="GG.AA.YYYY veya AA.YYYY" value="' + esc(cur.date || '') + '">' +
+    '<button type="button" class="btn sm" onclick="$(\'#mkDate\').value=new Date().toLocaleDateString(\'tr-TR\');if(!$(\'#mkKm\').value)$(\'#mkKm\').value=S.km||\'\'">Bugün</button></div>' +
+    '<label class="small mute">Not</label><input id="mkNote" class="grow" style="width:100%;margin:4px 0" placeholder="Marka / usta notu" value="' + esc(cur.note || '') + '">' +
+    (hist.length ? '<div class="grp-t">Geçmiş</div>' + hist.map(x => '<div class="m6"><span class="sp">' + esc(x.km ? x.km + ' km' : '–') + (x.date ? ' · ' + esc(x.date) : '') + '</span><span class="mute small">' + esc(x.note || '') + '</span></div>').join('') : ''),
     [{ t: 'Vazgeç', v: false }, { t: 'Kaydet', v: true, cls: 'pri' }]
   ).then(ok => {
     if (!ok) return;
-    S.maint[id] = { km: $('#mkKm').value.trim(), date: $('#mkDate').value.trim(), note: $('#mkNote').value.trim() };
+    const rec = { km: $('#mkKm').value.trim(), date: $('#mkDate').value.trim(), note: $('#mkNote').value.trim() };
+    const changed = rec.km !== (cur.km || '') || rec.date !== (cur.date || '');
+    S.maint[id] = rec;
     save('psa_maint', S.maint);
+    if (changed && (rec.km || rec.date)) {
+      S.maintLog.unshift(Object.assign({ id, ts: Date.now() }, rec));
+      if (S.maintLog.length > 200) S.maintLog.length = 200;
+      save('psa_maint_log', S.maintLog);
+    }
+    if (rec.km) setKm(rec.km, true);
     toast('Bakım kaydı güncellendi');
     render();
   });
 }
 
-function vRapor() {
-  const curKm = parseInt(String(S.km || '').replace(/\D/g, ''), 10) || 0;
-  let h = '<div class="card hero"><div class="card-head"><h2>C4 B7 1.2 PureTech Bakım Takibi</h2><span class="pill acc">Dokun & Kaydet</span></div>' +
-    '<div class="mute small">Yağlı triger kayışı, 0W-30 yağ, buji ve EAT6 yağı km kayıtlarını burada tutabilirsin.</div>' +
-    '<div class="maint-grid">';
-  MAINT_DEF.forEach(m => {
-    const rec = S.maint[m.id] || {};
-    const mKm = parseInt(String(rec.km || '').replace(/\D/g, ''), 10) || 0;
-    const diff = curKm && mKm && curKm >= mKm ? (curKm - mKm) : null;
-    const due = diff != null && m.warnKm && diff >= m.warnKm;
-    h += '<div class="maint-item" onclick="editMaint(\'' + m.id + '\')" style="' + (due ? 'border-color:rgba(240,82,82,.55)' : '') + '">' +
-      '<div class="mt">' + esc(m.name) + '</div>' +
-      '<div class="mv">' + (rec.km ? esc(rec.km) + ' km' : '<span class="mute">Girilmedi</span>') + '</div>' +
-      '<div class="mute small">' + (diff != null ? (due ? '<span style="color:var(--red);font-weight:700">+' + diff.toLocaleString('tr-TR') + ' km (zamanı!)</span>' : '+' + diff.toLocaleString('tr-TR') + ' km geçti') : esc(rec.date || m.rec)) + '</div>' +
-    '</div>';
-  });
-  h += '</div></div>';
+// Rapor kartındaki kod listesi: PSA beyin kodları + standart OBD kodları
+function repCodes(r) {
+  const out = r.ecus.flatMap(e => e.dtcs).map(d => d.full);
+  if (r.obd) r.obd.kayitli.concat(r.obd.bekleyen).forEach(c => { if (!out.includes(c.code)) out.push(c.code); });
+  return out;
+}
 
-  h += '<div class="card"><h2>Kayıtlı Tarama Raporları</h2><div class="mute">Her tam taramada otomatik kaydedilir (demo hariç). Ustaya göndermek için paylaşabilirsin.</div></div>';
+function vRapor() {
+  let h = maintCardHtml() + oilCardHtml() + testsCardHtml();
+  h += '<div class="card"><h2>Kayıtlı Tarama Raporları</h2><div class="mute">Her tam taramada otomatik kaydedilir (demo hariç). Ustaya göndermek için paylaşabilir, PDF olarak kaydedebilirsin.</div></div>';
   if (!S.reports.length) return h + '<div class="card mute">Henüz kayıtlı tarama raporu yok.</div>';
 
   S.reports.forEach((r, i) => {
-    const all = r.ecus.flatMap(e => e.dtcs);
-    const codes = all.map(d => d.full);
+    const codes = repCodes(r);
     let diffHtml = '';
     const prev = S.reports[i + 1];
     if (prev) {
-      const pSet = new Set(prev.ecus.flatMap(e => e.dtcs).map(d => d.full));
+      const pSet = new Set(repCodes(prev));
       const cSet = new Set(codes);
       const added = codes.filter(c => !pSet.has(c));
       const fixed = Array.from(pSet).filter(c => !cSet.has(c));
@@ -742,12 +865,12 @@ function vRapor() {
       }
     }
     h += '<div class="card"><div class="row"><div class="sp"><h3>' + new Date(r.date).toLocaleString('tr-TR') + '</h3>' +
-      '<div class="mute small">' + (r.km ? esc(r.km) + ' km · ' : '') + all.length + ' kod' + (codes.length ? ' · <span class="mono">' + esc(codes.slice(0, 6).join(', ') + (codes.length > 6 ? '…' : '')) + '</span>' : '') + '</div></div>' +
-      '<span class="pill ' + (all.length ? 'bad' : 'ok') + '">' + (all.length ? all.length + ' arıza' : 'temiz') + '</span></div>' +
+      '<div class="mute small">' + (r.km ? esc(r.km) + ' km · ' : '') + codes.length + ' kod' + (codes.length ? ' · <span class="mono">' + esc(codes.slice(0, 6).join(', ') + (codes.length > 6 ? '…' : '')) + '</span>' : '') + '</div></div>' +
+      '<span class="pill ' + (codes.length ? 'bad' : 'ok') + '">' + (codes.length ? codes.length + ' arıza' : 'temiz') + '</span></div>' +
       diffHtml +
       '<details><summary>Tam metin raporu göster</summary><pre class="term" style="margin-top:6px">' + esc(reportText(r)) + '</pre></details>' +
-      '<div class="row" style="margin-top:9px"><button type="button" class="btn sm soft" onclick="repShare(' + i + ')">Paylaş</button><button type="button" class="btn sm" onclick="repFile(' + i + ')">Kaydet</button>' +
-      '<button type="button" class="btn sm" onclick="repOpen(' + i + ')">Haritada Aç</button><span class="sp"></span><button type="button" class="btn sm red" onclick="repDel(' + i + ')">Sil</button></div></div>';
+      '<div class="row" style="margin-top:9px"><button type="button" class="btn sm soft" onclick="repShare(' + i + ')">Paylaş</button><button type="button" class="btn sm" onclick="printScan(' + i + ')">PDF</button><button type="button" class="btn sm" onclick="repFile(' + i + ')">TXT</button>' +
+      '<button type="button" class="btn sm" onclick="repOpen(' + i + ')">Aç</button><span class="sp"></span><button type="button" class="btn sm red" onclick="repDel(' + i + ')">Sil</button></div></div>';
   });
   return h;
 }
@@ -796,6 +919,13 @@ function liveInit() {
         L.tables.unshift({ id: 'ozel_eski', name: 'Özel Tablom', desc: 'Önceki seçimin', keys: oldSel });
       }
       save('psa_live_tables', L.tables);
+      save('psa_presets_v', P.PRESETS_VER || 1);
+    }
+    // Yeni sürümde eklenen hazır tabloları mevcut kullanıcının listesine de ekle
+    if (load('psa_presets_v', 1) < (P.PRESETS_VER || 1)) {
+      defaultTables().forEach(t => { if (!L.tables.some(x => x.id === t.id)) L.tables.push(t); });
+      save('psa_live_tables', L.tables);
+      save('psa_presets_v', P.PRESETS_VER);
     }
     L.activeTable = load('psa_active_table', L.tables[0].id);
     if (L.activeTable !== '__all__' && !L.tables.some(t => t.id === L.activeTable)) L.activeTable = L.tables[0].id;
@@ -803,6 +933,7 @@ function liveInit() {
     L.rawDefs = {};
     L.hist = {}; L.mm = {}; L.raw = {};
     L.scan = { running: false, stopReq: false, prog: null, result: load('psa_did_scan', null), ecu: 'obd_motor', range: 'd4' };
+    L.trip = null; L.bb = null; L.rate = 0;
     syncActiveSel();
   }
   return L;
@@ -831,6 +962,8 @@ function getAllSupportedKeys() {
       keys.push(d.key);
     });
   }
+  P.CALCS.forEach(d => { if (!L.sup || d.deps(L.sup)) keys.push(d.key); });
+  keys.push(P.ATRV_DEF.key);
   L.custom.forEach(c => { if (!keys.includes(c.key)) keys.push(c.key); });
   return keys;
 }
@@ -860,8 +993,31 @@ function setLiveMode(mode) {
   render();
 }
 
-function defOf(key) {
+function defOf(key) { return applyThr(defOfBase(key)); }
+
+// Kullanıcının detay penceresinden girdiği uyarı sınırları varsayılanın yerine geçer
+function applyThr(d) {
+  if (!d) return d;
+  const t = THR[d.key];
+  if (!t) return d;
+  const n = x => (x === '' || x == null || !isFinite(+x) ? null : +x);
+  const lo = n(t.lo), hi = n(t.hi);
+  const o = Object.assign({}, d, { thrCustom: true });
+  if (t.off) o.warn = null;
+  else if (lo != null || hi != null) o.warn = v => (lo != null && v <= lo) || (hi != null && v >= hi);
+  return o;
+}
+
+function isShown(d) {
+  const L = S.live;
+  if (d.isPsa || d.tcu || d.elm) return true;
+  if (d.calc) return !L.sup || !!d.deps(L.sup);
+  return !L.sup || L.sup.has(parseInt(d.pid, 16));
+}
+
+function defOfBase(key) {
   if (!key) return null;
+  if (key.startsWith('calc:') || key.startsWith('elm:')) return P.calcByKey(key);
   if (key.startsWith('obd:')) {
     const found = P.PIDS.find(d => d.key === key);
     if (found) return found;
@@ -903,7 +1059,7 @@ function normPct(d, v) {
 }
 
 function sparkSvg(key, mini) {
-  const h = S.live.hist[key];
+  const h = (S.live.hist[key] || []).slice(-60);
   if (!h || h.length < 2) {
     return mini ? '<svg class="mini-spark" viewBox="0 0 60 20"><polyline points=""/></svg>' : '<svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none"><polygon class="sp-area" points=""/><polyline class="sp-line" points=""/></svg>';
   }
@@ -925,7 +1081,7 @@ function gaugeCardHtml(d) {
   const L = S.live, k = d.key, v = L.vals[k], mm = L.mm[k];
   const w = typeof v === 'number' && d.warn && d.warn(v);
   const p = normPct(d, v);
-  const tag = d.isPsa ? '<span class="pill acc">ÖZEL</span>' : d.tcu ? '<span class="pill acc">EAT6</span>' : d.rawObd ? '<span class="pill">HAM</span>' : '';
+  const tag = d.isPsa ? '<span class="pill acc">ÖZEL</span>' : d.tcu ? '<span class="pill acc">EAT6</span>' : d.rawObd ? '<span class="pill">HAM</span>' : d.calc ? '<span class="pill">HESAP</span>' : '';
   let body;
   if (!d.txt && d.max) {
     const off = p == null ? ARC_LEN : (ARC_LEN * (1 - p)).toFixed(1);
@@ -939,7 +1095,7 @@ function gaugeCardHtml(d) {
   const rawHtml = (d.isPsa && L.raw[k]) ? '<div class="mute small mono val-raw">ham: ' + esc(P.toHex(L.raw[k])) + '</div>' : '';
   const mmHtml = !d.txt ? '<div class="g-mm"><span class="val-min">min ' + (mm ? fmtVal(mm.min) : '–') + '</span><span class="val-max">maks ' + (mm ? fmtVal(mm.max) : '–') + '</span></div>' : '';
   const spHtml = !d.txt ? sparkSvg(k, false) : '';
-  return '<div class="gcard' + (w ? ' warnv' : '') + '" id="' + SID(k) + '">' +
+  return '<div class="gcard' + (w ? ' warnv' : '') + '" id="' + SID(k) + '" data-pkey="' + esc(k) + '">' +
     '<div class="ghead"><div class="gn">' + esc(d.name) + '</div>' + tag + '</div>' +
     body + rawHtml + mmHtml + spHtml + '</div>';
 }
@@ -948,8 +1104,8 @@ function tileCardHtml(d) {
   const L = S.live, k = d.key, v = L.vals[k], mm = L.mm[k];
   const w = typeof v === 'number' && d.warn && d.warn(v);
   const p = normPct(d, v);
-  const tag = d.isPsa ? ' <span class="pill acc">ÖZEL</span>' : d.tcu ? ' <span class="pill acc">EAT6</span>' : '';
-  return '<div class="tile' + (w ? ' warnv' : '') + '" id="' + SID(k) + '">' +
+  const tag = d.isPsa ? ' <span class="pill acc">ÖZEL</span>' : d.tcu ? ' <span class="pill acc">EAT6</span>' : d.calc ? ' <span class="pill">HESAP</span>' : '';
+  return '<div class="tile' + (w ? ' warnv' : '') + '" id="' + SID(k) + '" data-pkey="' + esc(k) + '">' +
     '<div class="n">' + esc(d.name) + tag + '</div>' +
     '<div class="v' + (d.txt ? ' txt' : '') + '"><span class="val-num">' + fmtVal(v) + '</span><span class="u">' + esc(d.unit) + '</span></div>' +
     (d.isPsa && L.raw[k] ? '<div class="mute small mono val-raw">ham: ' + esc(P.toHex(L.raw[k])) + '</div>' : '') +
@@ -961,8 +1117,8 @@ function tileCardHtml(d) {
 function tableRowHtml(d) {
   const L = S.live, k = d.key, v = L.vals[k], mm = L.mm[k];
   const w = typeof v === 'number' && d.warn && d.warn(v);
-  const sub = d.isPsa ? ((d.hex || '') + (L.raw[k] ? ' · ' + P.toHex(L.raw[k]) : '')) : (d.pid ? 'PID 0x' + d.pid : '');
-  return '<tr class="' + (w ? 'warnv' : '') + '" id="' + SID(k) + '">' +
+  const sub = d.isPsa ? ((d.hex || '') + (L.raw[k] ? ' · ' + P.toHex(L.raw[k]) : '')) : d.calc ? 'hesaplanan' : d.elm ? 'ATRV' : (d.pid ? 'PID 0x' + d.pid : '');
+  return '<tr class="' + (w ? 'warnv' : '') + '" id="' + SID(k) + '" data-pkey="' + esc(k) + '">' +
     '<td><div><b>' + esc(d.name) + '</b></div><div class="t-sub mono val-raw">' + esc(sub) + '</div></td>' +
     '<td class="num val"><span class="val-num">' + fmtVal(v) + '</span><span class="u">' + esc(d.unit) + '</span></td>' +
     '<td class="num small mute"><div class="val-min">' + (mm ? fmtVal(mm.min) : '–') + '</div><div class="val-max">' + (mm ? fmtVal(mm.max) : '–') + '</div></td>' +
@@ -974,20 +1130,17 @@ function vCanli() {
   const L = liveInit();
   syncActiveSel();
   const isAll = L.activeTable === '__all__';
-  const curTbl = isAll ? { id: '__all__', name: 'Aracın Desteklediği Tümü', desc: 'Motor + EAT6 desteklenen tüm PID\'ler ve özel sensörler' }
+  const curTbl = isAll ? { id: '__all__', name: 'Aracın Desteklediği Tümü', desc: 'Motor + EAT6 desteklenen tüm PID\'ler, hesaplanan değerler ve özel sensörler' }
     : (L.tables.find(t => t.id === L.activeTable) || L.tables[0]);
 
   const defs = L.sel.map(defOf).filter(Boolean);
-  const shown = defs.filter(d => d.isPsa || d.tcu || !L.sup || L.sup.has(parseInt(d.pid, 16)));
+  const shown = defs.filter(isShown);
   const hidden = defs.length - shown.length;
+  const modes = [['kokpit', 'Kokpit'], ['tablo', 'Tablo'], ['kart', 'Kart'], ['grafik', 'Grafik']];
 
   let h = '<div class="card hero">' +
-    '<div class="card-head"><h2>Canlı Veri & Özel Tablolar</h2>' +
-      '<div class="seg">' +
-        '<button type="button" class="' + (L.mode === 'kokpit' ? 'on' : '') + '" onclick="setLiveMode(\'kokpit\')">Kokpit</button>' +
-        '<button type="button" class="' + (L.mode === 'tablo' ? 'on' : '') + '" onclick="setLiveMode(\'tablo\')">Tablo</button>' +
-        '<button type="button" class="' + (L.mode === 'kart' ? 'on' : '') + '" onclick="setLiveMode(\'kart\')">Kart</button>' +
-      '</div>' +
+    '<div class="card-head"><h2>Canlı Veri</h2>' +
+      '<div class="seg">' + modes.map(m => '<button type="button" class="' + (L.mode === m[0] ? 'on' : '') + '" onclick="setLiveMode(\'' + m[0] + '\')">' + m[1] + '</button>').join('') + '</div>' +
     '</div>' +
     // Özel Tablo Seçim Şeridi
     '<div class="chips" style="margin-bottom:10px">' +
@@ -1003,16 +1156,22 @@ function vCanli() {
     '<div class="row" style="margin-top:8px">' +
       '<button type="button" class="btn sm soft sp" onclick="discoverAllPids()">Tümünü Keşfet</button>' +
       '<button type="button" class="btn sm sp" onclick="addManualSensorModal()">+ Özel Sensör</button>' +
+      '<button type="button" class="btn sm" onclick="openHud()">HUD</button>' +
       '<button type="button" class="btn sm" onclick="resetMinMax()">Sıfırla</button>' +
     '</div>';
 
   if (L.sup) {
     const tcuCnt = L.tcuSup ? L.tcuSup.size : 0;
-    h += '<div class="mute small" style="margin-top:8px">Keşfedilen: <b>Motor ' + L.sup.size + ' PID</b>' + (tcuCnt ? ' · <b>EAT6 ' + tcuCnt + ' PID</b>' : '') + ' · <b>' + L.custom.length + ' özel sensör</b></div>';
+    h += '<div class="mute small" style="margin-top:8px">Keşfedilen: <b>Motor ' + L.sup.size + ' PID</b>' + (tcuCnt ? ' · <b>EAT6 ' + tcuCnt + ' PID</b>' : '') + ' · <b>' + L.custom.length + ' özel sensör</b>' +
+      ' · <span id="liveRate">' + rateTxt() + '</span></div>';
   } else {
     h += '<div class="mute small" style="margin-top:8px">' + esc(curTbl.desc || 'Başlat\'a bastığında aracın desteklediği tüm canlı PID\'ler otomatik algılanır.') + '</div>';
   }
+  h += '<div class="mute small" style="margin-top:4px">Bir değere dokunarak büyük grafiğini aç ve uyarı sınırını ayarla. Uyarılar: ' +
+    [SET.beep ? 'ses' : '', SET.vib ? 'titreşim' : '', SET.tts ? 'konuşma' : ''].filter(Boolean).join(' + ') + (SET.beep || SET.vib || SET.tts ? '' : 'kapalı') + ' (<a href="#" onclick="go(\'ayarlar\');return false" style="color:var(--acc)">ayarlar</a>)</div>';
   h += '</div>';
+
+  h += tripCardHtml() + bbCardHtml();
 
   if (!defs.length) {
     h += '<div class="card mute">Bu tabloda henüz parametre yok. "Tabloyu Düzenle" ile istediğin verileri ekleyebilirsin.</div>';
@@ -1025,6 +1184,10 @@ function vCanli() {
         '</tr></thead><tbody>' + shown.map(tableRowHtml).join('') + '</tbody></table></div>';
     } else if (L.mode === 'kart') {
       h += '<div class="tiles kart">' + shown.map(tileCardHtml).join('') + '</div>';
+    } else if (L.mode === 'grafik') {
+      const nums = shown.filter(d => !d.txt);
+      h += '<div class="charts">' + nums.map(chartCardHtml).join('') + '</div>';
+      if (nums.length < shown.length) h += '<div class="mute small" style="margin:6px 4px 12px">Metin değerler grafik görünümünde gösterilmez.</div>';
     } else {
       h += '<div class="tiles kokpit">' + shown.map(gaugeCardHtml).join('') + '</div>';
     }
@@ -1037,11 +1200,17 @@ function vCanli() {
   return h;
 }
 
+function rateTxt() {
+  const L = S.live;
+  if (!L.on || !L.rate) return 'durduruldu';
+  return String(L.rate.toFixed(1)).replace('.', ',') + ' tur/sn' + (S.elm && S.elm.multiOk ? ' · hızlı okuma' : '');
+}
+
 /* ---------- Aracın Desteklediği Bütün OBD PID'lerini Keşfet (Motor 7E0 + EAT6 7E1) ---------- */
 async function discoverAllPids() {
   if (!ready()) return;
   const L = liveInit();
-  stopLive();
+  await stopLiveWait();
   S.busy = true;
   toast('Motor ve EAT6 desteklenen tüm PID\'ler taranıyor…', 3000);
   try {
@@ -1092,6 +1261,8 @@ function editTableModal(tableId) {
     });
   }
   L.custom.forEach(c => catalog.push(Object.assign({ g: 'Özel PSA / UDS', unit: c.unit || '', isPsa: true }, c)));
+  P.CALCS.forEach(d => catalog.push(d));
+  catalog.push(P.ATRV_DEF);
 
   const cats = ['Tümü'].concat(Array.from(new Set(catalog.map(d => d.g))));
 
@@ -1117,7 +1288,8 @@ function editTableModal(tableId) {
   const p = modal(existing ? 'Tabloyu Düzenle' : 'Yeni Özel Tablo Oluştur', bodyHtml, btns);
 
   function isSup(d) {
-    if (d.isPsa || d.tcu || !L.sup) return true;
+    if (d.isPsa || d.tcu || d.elm || !L.sup) return true;
+    if (d.calc) return !!d.deps(L.sup);
     return L.sup.has(parseInt(d.pid, 16));
   }
 
@@ -1305,18 +1477,21 @@ function setVal(d, v, raw) {
   if (raw) L.raw[k] = raw;
   if (typeof v === 'number' && isFinite(v)) {
     const h = L.hist[k] = L.hist[k] || [];
-    h.push(v); if (h.length > 60) h.shift();
+    h.push(v); if (h.length > HIST_MAX) h.shift();
     const mm = L.mm[k];
     if (!mm) L.mm[k] = { min: v, max: v }; else { if (v < mm.min) mm.min = v; if (v > mm.max) mm.max = v; }
   }
+  const w = !!(typeof v === 'number' && d.warn && d.warn(v));
+  alarmCheck(d, v, w);
+  hudUpdate(d, v, w);
+  if (S.detailKey === k) detailUpdate(d);
   if (S.view !== 'canli') return;
   const el = document.getElementById(SID(k));
   if (!el) return;
-  const w = !!(typeof v === 'number' && d.warn && d.warn(v));
   el.classList.toggle('warnv', w);
 
   const vEl = el.querySelector('.val-num');
-  if (vEl) vEl.textContent = fmtVal(v);
+  if (vEl) vEl.textContent = v == null ? '–' : typeof v === 'number' ? String(v).replace('.', ',') : String(v);
 
   const p = normPct(d, v);
   const arc = el.querySelector('.g-fill');
@@ -1335,9 +1510,10 @@ function setVal(d, v, raw) {
     const rawEl = el.querySelector('.val-raw');
     if (rawEl) rawEl.textContent = (L.mode === 'tablo' ? (d.hex + ' · ') : 'ham: ') + P.toHex(raw);
   }
-  // Sparkline yerinde güncelle
-  const hArr = L.hist[k];
-  if (hArr && hArr.length >= 2) {
+  if (L.mode === 'grafik') { chartUpdate(el, L.hist[k], false); return; }
+  // Sparkline yerinde güncelle (son 60 okuma)
+  const hArr = (L.hist[k] || []).slice(-60);
+  if (hArr.length >= 2) {
     let lo = Math.min(...hArr), hi = Math.max(...hArr);
     if (hi === lo) { hi += 1; lo -= 1; }
     const maxN = Math.max(1, hArr.length - 1);
@@ -1357,48 +1533,71 @@ function setVal(d, v, raw) {
 
 function resetMinMax() { S.live.mm = {}; S.live.hist = {}; render(); toast('Min/maks ve grafikler sıfırlandı', 1600); }
 
+/* Bir okuma turunda neler okunacak: seçili tablo + hesaplanan değerlerin kaynakları + yolculuk + kara kutu + HUD + arka plan izleme */
+function livePlan(round) {
+  const L = S.live, sup = L.sup;
+  const isObd = d => d && !d.isPsa && !d.tcu && !d.calc && !d.elm && d.pid && (!sup || sup.has(parseInt(d.pid, 16)));
+  const defs = L.sel.map(defOf).filter(Boolean);
+  const want = new Map();
+  const addKey = k => { if (want.has(k)) return; const d = defOf(k); if (isObd(d)) want.set(k, d); };
+  defs.forEach(d => { if (isObd(d) && (d.max || d.rawObd || round % 5 === 0)) want.set(d.key, d); });
+  const calc = defs.filter(d => d.calc);
+  if (S.hud) S.hudKeys.forEach(k => { const d = defOf(k); if (d && d.calc && !calc.some(c => c.key === k)) calc.push(d); else addKey(k); });
+  calc.forEach(d => { (d.deps(sup) || []).forEach(addKey); });
+  if (L.trip && L.trip.on) { addKey('obd:0D'); (P.fuelDeps(sup) || []).forEach(addKey); }
+  if (L.bb && L.bb.on) BB_KEYS.forEach(addKey);
+  if (SET.watch && round % 3 === 0) ['obd:05', 'obd:5C', 'obd:42'].forEach(addKey);
+  const rvWanted = defs.some(d => d.elm) || (S.hud && S.hudKeys.includes('elm:rv'));
+  const obd = Array.from(want.values());
+  const tcu = defs.filter(d => d.tcu);
+  const psa = defs.filter(d => d.isPsa);
+  return { obd, tcu, psa, calc, rv: rvWanted && round % 2 === 0, any: obd.length + tcu.length + psa.length + calc.length > 0 || rvWanted };
+}
+
 async function startLive() {
   if (!ready()) return;
   const L = liveInit();
+  if (L.on) return;
   syncActiveSel();
-  if (!L.sel.length) { editTableModal(L.activeTable === '__all__' ? null : L.activeTable); return; }
+  if (!L.sel.length && !L.trip && !L.bb && !S.hud) { editTableModal(L.activeTable === '__all__' ? null : L.activeTable); return; }
+  audioUnlock();
+  Object.keys(ALM.st).forEach(k => { ALM.st[k] = false; }); // süren bir uyarı yeniden başlatınca tekrar duyulsun
   L.on = true; N.keepScreenOn(true);
   const my = ++L.loop;
+  let done;
+  L.doneP = new Promise(r => { done = r; });
+  const alive = () => L.on && L.loop === my && S.conn;
   S.busy = true;
   render();
   try {
-    if (!L.sup && (L.activeTable === '__all__' || L.sel.some(k => k.startsWith('obd:')))) {
+    if (!L.sup) {
       L.sup = await P.supportedPids(S.elm);
       syncActiveSel();
-      render();
+      if (alive() && S.view === 'canli') render();
     }
-    let round = 0, fails = 0;
-    while (L.on && L.loop === my && S.conn) {
+    let round = 0, fails = 0, lastT = Date.now();
+    L.rate = 0;
+    while (alive()) {
       syncActiveSel();
-      const defs = L.sel.map(defOf).filter(Boolean);
-      const obd = defs.filter(d => !d.isPsa && !d.tcu && L.sup && L.sup.has(parseInt(d.pid, 16)) && (d.max || d.rawObd || round % 5 === 0));
-      const tcuObd = defs.filter(d => d.tcu);
-      const psa = defs.filter(d => d.isPsa);
-      if (!obd.length && !tcuObd.length && !psa.length) break;
+      const plan = livePlan(round);
+      if (!plan.any) break;
       let got = 0;
-      if (obd.length) {
+      if (plan.obd.length) {
         await P.selectEngineObd(S.elm);
-        for (const d of obd) {
-          if (!L.on || L.loop !== my) break;
-          const v = await P.readPid(S.elm, d);
-          if (v != null) { setVal(d, v); got++; }
-        }
+        const vals = await P.readPidsFast(S.elm, plan.obd, { multi: SET.multi, stop: () => !alive() });
+        if (!alive()) break;
+        plan.obd.forEach(d => { if (vals[d.key] != null) { setVal(d, vals[d.key]); got++; } });
       }
-      if (tcuObd.length) {
+      if (plan.tcu.length) {
         await P.selectTcuObd(S.elm);
-        for (const d of tcuObd) {
-          if (!L.on || L.loop !== my) break;
+        for (const d of plan.tcu) {
+          if (!alive()) break;
           const v = await P.readPid(S.elm, d);
           if (v != null) { setVal(d, v); got++; }
         }
       }
-      for (const d of psa) {
-        if (!L.on || L.loop !== my) break;
+      for (const d of plan.psa) {
+        if (!alive()) break;
         const ecu = P.findAnyEcu(d.ecu);
         const r = await P.readDid(S.elm, ecu, d.did, d.proto);
         if (r.ok) {
@@ -1407,13 +1606,24 @@ async function startLive() {
           got++;
         }
       }
+      if (plan.rv && alive()) { const v = await readAtrv(); if (v != null) { setVal(defOf('elm:rv'), v); got++; } }
+      if (!alive()) break;
+      const cfg = fuelCfg();
+      plan.calc.forEach(d => { let v = null; try { v = d.f(L.vals, cfg); } catch (e) { v = null; } setVal(d, v); });
+      const now = Date.now(), dt = (now - lastT) / 1000;
+      lastT = now;
+      if (round > 0 && dt > 0) L.rate = L.rate ? L.rate * 0.8 + 0.2 / dt : 1 / dt;
+      if (L.trip && L.trip.on && round > 0) { P.tripStep(L.trip, L.vals, dt, cfg); tripUi(); }
+      if (L.bb && L.bb.on) await bbStep();
       if (L.rec && got) recRow();
+      const re = $('#liveRate'); if (re) re.textContent = rateTxt();
       fails = got ? 0 : fails + 1;
       if (fails >= 3) { toast('Değerler okunamıyor. Bağlantıyı ve kontağı kontrol et.', 4000); break; }
       round++;
     }
   } catch (e) { addLog('!', 'Canlı veri: ' + e.message); }
-  if (L.loop === my) { L.on = false; S.busy = false; N.keepScreenOn(false); if (S.view === 'canli') render(); }
+  if (L.loop === my) { L.on = false; S.busy = false; if (!S.hud) N.keepScreenOn(false); if (S.view === 'canli') render(); }
+  done();
 }
 
 function stopLive() {
@@ -1421,7 +1631,15 @@ function stopLive() {
   if (!L.on) return;
   L.on = false; L.loop++;
   S.busy = false;
-  N.keepScreenOn(false);
+  if (!S.hud) N.keepScreenOn(false);
+}
+
+// Canlı döngü bir okuma ortasındaysa bitmesini bekle (adaptöre iki iş aynı anda komut göndermesin)
+async function stopLiveWait() {
+  const p = S.live.doneP;
+  const was = S.live.on;
+  stopLive();
+  if (was && p) await Promise.race([p, new Promise(r => setTimeout(r, 4000))]);
 }
 
 /* ---------- Kayıt (CSV) ---------- */
@@ -1507,12 +1725,12 @@ function parseHex4(s) { const v = parseInt(String(s || '').trim(), 16); return i
 async function didScan() {
   if (!ready()) return;
   const L = liveInit(), sc = L.scan;
-  stopLive();
   sc.ecu = $('#dEcu').value;
   sc.range = $('#dRange').value;
+  if (sc.range === 'ozel') { sc.s = $('#dS').value.trim().toUpperCase(); sc.e = $('#dE').value.trim().toUpperCase(); }
+  await stopLiveWait();
   let ranges;
   if (sc.range === 'ozel') {
-    sc.s = $('#dS').value.trim().toUpperCase(); sc.e = $('#dE').value.trim().toUpperCase();
     const a = parseHex4(sc.s), b = parseHex4(sc.e);
     if (a == null || b == null || b < a || a > 0xFFFF || b > 0xFFFF) { toast('Aralığı onaltılık yaz: ör. D400 – D4FF'); return; }
     if (b - a > 4095) { toast('Tek seferde en fazla 4096 değer taranabilir'); return; }
@@ -1549,6 +1767,7 @@ async function didChanges() {
   if (!ready()) return;
   const res = S.live.scan.result;
   if (!res || !res.found.length) return;
+  await stopLiveWait();
   const ecu = P.findAnyEcu(res.ecu);
   S.busy = true; toast('Değerler tekrar okunuyor…');
   let n = 0;
@@ -1590,10 +1809,17 @@ const BLOCK = /^(27|2E|2F|31|34|35|36|37|3B|3D|11|28|85)/;
 const QUICK_CMDS = [
   { c: 'ATRV', t: 'Akü Volt' },
   { c: 'ATI', t: 'ELM Sürüm' },
+  { c: 'ATDP', t: 'Protokol' },
   { c: '0100', t: 'PID Destek' },
+  { c: '0101', t: 'Lamba & Monitör' },
   { c: '0105', t: 'Hararet' },
   { c: '015C', t: 'Yağ Sıcaklık' },
-  { c: '0902', t: 'Şase (VIN)' }
+  { c: '03', t: 'Kayıtlı Kod' },
+  { c: '07', t: 'Bekleyen Kod' },
+  { c: '020200', t: 'Donmuş Kare' },
+  { c: '0600', t: 'Mod 06' },
+  { c: '0902', t: 'Şase (VIN)' },
+  { c: '0904', t: 'Yazılım (CALID)' }
 ];
 
 function vLog() {
@@ -1610,6 +1836,8 @@ function vLog() {
     '<div class="chips" style="margin-top:10px">' +
       QUICK_CMDS.map(q => '<button type="button" class="chip" onclick="quickCmd(\'' + q.c + '\')"><span class="mono">' + q.c + '</span> · ' + q.t + '</button>').join('') +
     '</div>' +
+    (S.cmdHist.length ? '<div class="chips" style="margin-top:6px"><span class="mute small" style="align-self:center">Geçmiş:</span>' +
+      S.cmdHist.map(c => '<button type="button" class="chip" onclick="quickCmd(\'' + esc(c) + '\')"><span class="mono">' + esc(c) + '</span></button>').join('') + '</div>' : '') +
     '<div class="row" style="margin-top:10px"><input id="cmd" class="grow mono" placeholder="Komut (ör. ATRV, 0105, 22D40A)" autocapitalize="characters" onkeydown="if(event.key===\'Enter\')sendCmd()">' +
     '<button type="button" class="btn pri" onclick="sendCmd()">Gönder</button></div>' +
     '<div class="mute small" style="margin-top:6px">Beyne yazma, programlama, güvenlik erişimi ve sıfırlama komutları güvenlik için engellidir.</div></div>';
@@ -1626,9 +1854,11 @@ async function sendCmd() {
   if (!c.startsWith('AT') && BLOCK.test(c)) { toast('Bu komut engelli (beyne yazma / programlama riski)', 4000); return; }
   if (c.startsWith('AT') && /^AT(SH|CRA|FC|ST|SP|H|E|S|Z|D|WS)/.test(c)) { S.elm.tx = S.elm.rx = null; S.elm.stCur = null; S.elm.fcMode = S.elm.fcHdr = null; }
   el.value = '';
+  if (/^[0-9A-Z]{2,24}$/.test(c)) {
+    S.cmdHist = [c].concat(S.cmdHist.filter(x => x !== c)).slice(0, 10);
+    save('psa_cmd_hist', S.cmdHist);
+  }
   await S.elm.cmd(c, 8000);
 }
 
 window.onAppResume = () => { if (S.view === 'baglan' && !S.busy) render(); };
-
-render();

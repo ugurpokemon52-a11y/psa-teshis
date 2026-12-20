@@ -32,7 +32,7 @@
   // g: grup. max: kadran/çubuk üst sınırı (0 = sınırsız). min: kadran alt sınırı (varsayılan 0). warn: uyarı koşulu. txt: metin değer
   P.PIDS = [
     // --- Motor & Devir ---
-    { pid: '0C', g: 'Motor', name: 'Motor devri', unit: 'dev/dk', n: 2, f: d => Math.round(W(d[0], d[1]) / 4), max: 6500, warn: v => v >= 5800 },
+    { pid: '0C', g: 'Motor', name: 'Motor devri', unit: 'dev/dk', n: 2, f: d => Math.round(W(d[0], d[1]) / 4), max: 6500, warn: v => v >= 5800, whi: 5800 },
     { pid: '0D', g: 'Motor', name: 'Hız', unit: 'km/s', n: 1, f: d => d[0], max: 220 },
     { pid: '04', g: 'Motor', name: 'Hesaplanan motor yükü', unit: '%', n: 1, f: d => pct(d[0]), max: 100 },
     { pid: '43', g: 'Motor', name: 'Mutlak motor yükü', unit: '%', n: 2, f: d => Math.round(W(d[0], d[1]) * 100 / 255), max: 200 },
@@ -45,15 +45,15 @@
     { pid: 'A4', g: 'Şanzıman', name: 'Şanzıman vites oranı (EAT6)', unit: ':1', n: 4, f: d => +((W(d[2], d[3]) / 1000)).toFixed(3), max: 5 },
 
     // --- Sıcaklık (C4 B7'de gösterge olmadığı için kritik!) ---
-    { pid: '05', g: 'Sıcaklık', name: 'Soğutma suyu (Hararet)', unit: '°C', n: 1, f: d => d[0] - 40, min: 0, max: 125, warn: v => v >= 105 },
-    { pid: '67', g: 'Sıcaklık', name: 'Soğutma suyu sensörü 1', unit: '°C', n: 3, f: d => d[1] - 40, min: 0, max: 125, warn: v => v >= 105 },
-    { pid: '5C', g: 'Sıcaklık', name: 'Motor yağı sıcaklığı', unit: '°C', n: 1, f: d => d[0] - 40, min: 0, max: 150, warn: v => v >= 128 },
+    { pid: '05', g: 'Sıcaklık', name: 'Soğutma suyu (Hararet)', unit: '°C', n: 1, f: d => d[0] - 40, min: 0, max: 125, warn: v => v >= 105, whi: 105 },
+    { pid: '67', g: 'Sıcaklık', name: 'Soğutma suyu sensörü 1', unit: '°C', n: 3, f: d => d[1] - 40, min: 0, max: 125, warn: v => v >= 105, whi: 105 },
+    { pid: '5C', g: 'Sıcaklık', name: 'Motor yağı sıcaklığı', unit: '°C', n: 1, f: d => d[0] - 40, min: 0, max: 150, warn: v => v >= 128, whi: 128 },
     { pid: '46', g: 'Sıcaklık', name: 'Dış hava sıcaklığı', unit: '°C', n: 1, f: d => d[0] - 40, min: -20, max: 55 },
-    { pid: '0F', g: 'Sıcaklık', name: 'Emme havası sıcaklığı', unit: '°C', n: 1, f: d => d[0] - 40, min: -10, max: 90, warn: v => v >= 70 },
+    { pid: '0F', g: 'Sıcaklık', name: 'Emme havası sıcaklığı', unit: '°C', n: 1, f: d => d[0] - 40, min: -10, max: 90, warn: v => v >= 70, whi: 70 },
     { pid: '68', g: 'Sıcaklık', name: 'Emme havası sensörü 1', unit: '°C', n: 2, f: d => d[1] - 40, min: -10, max: 90 },
-    { pid: '77', g: 'Sıcaklık', name: 'Intercooler (şarj havası) sıcaklığı', unit: '°C', n: 5, f: d => d[1] - 40, min: 0, max: 100, warn: v => v >= 75 },
-    { pid: '3C', g: 'Sıcaklık', name: 'Katalizör sıcaklığı (B1S1)', unit: '°C', n: 2, f: d => Math.round(W(d[0], d[1]) / 10 - 40), max: 1000, warn: v => v >= 920 },
-    { pid: '3E', g: 'Sıcaklık', name: 'Katalizör sıcaklığı (B1S2)', unit: '°C', n: 2, f: d => Math.round(W(d[0], d[1]) / 10 - 40), max: 1000, warn: v => v >= 920 },
+    { pid: '77', g: 'Sıcaklık', name: 'Intercooler (şarj havası) sıcaklığı', unit: '°C', n: 5, f: d => d[1] - 40, min: 0, max: 100, warn: v => v >= 75, whi: 75 },
+    { pid: '3C', g: 'Sıcaklık', name: 'Katalizör sıcaklığı (B1S1)', unit: '°C', n: 2, f: d => Math.round(W(d[0], d[1]) / 10 - 40), max: 1000, warn: v => v >= 920, whi: 920 },
+    { pid: '3E', g: 'Sıcaklık', name: 'Katalizör sıcaklığı (B1S2)', unit: '°C', n: 2, f: d => Math.round(W(d[0], d[1]) / 10 - 40), max: 1000, warn: v => v >= 920, whi: 920 },
     { pid: '3D', g: 'Sıcaklık', name: 'Katalizör sıcaklığı (B2S1)', unit: '°C', n: 2, f: d => Math.round(W(d[0], d[1]) / 10 - 40), max: 1000 },
     { pid: '3F', g: 'Sıcaklık', name: 'Katalizör sıcaklığı (B2S2)', unit: '°C', n: 2, f: d => Math.round(W(d[0], d[1]) / 10 - 40), max: 1000 },
     { pid: '75', g: 'Sıcaklık', name: 'Turbo sıcaklığı A', unit: '°C', n: 7, f: d => d[1] - 40, max: 1000 },
@@ -89,11 +89,11 @@
     // --- Yakıt & Enjeksiyon ---
     { pid: '03', g: 'Yakıt', name: 'Yakıt sistemi durumu', unit: '', n: 1, txt: true, f: d => FUEL_SYS[d[0]] || ('0x' + P.h2(d[0])), max: 0 },
     { pid: '51', g: 'Yakıt', name: 'Yakıt tipi', unit: '', n: 1, txt: true, f: d => FUEL_TYPE[d[0]] || ('Tip #' + d[0]), max: 0 },
-    { pid: '06', g: 'Yakıt', name: 'Kısa yakıt düzeltme (STFT)', unit: '%', n: 1, f: d => trim(d[0]), min: -25, max: 25, warn: v => Math.abs(v) >= 18 },
-    { pid: '07', g: 'Yakıt', name: 'Uzun yakıt düzeltme (LTFT)', unit: '%', n: 1, f: d => trim(d[0]), min: -25, max: 25, warn: v => Math.abs(v) >= 12 },
-    { pid: '08', g: 'Yakıt', name: 'Kısa yakıt düzeltme B2', unit: '%', n: 1, f: d => trim(d[0]), min: -25, max: 25, warn: v => Math.abs(v) >= 18 },
-    { pid: '09', g: 'Yakıt', name: 'Uzun yakıt düzeltme B2', unit: '%', n: 1, f: d => trim(d[0]), min: -25, max: 25, warn: v => Math.abs(v) >= 12 },
-    { pid: '23', g: 'Yakıt', name: 'Yakıt rayı basıncı (HPFP)', unit: 'bar', n: 2, f: d => +(W(d[0], d[1]) * 10 / 100).toFixed(1), max: 250, warn: v => v < 15 && v > 0 },
+    { pid: '06', g: 'Yakıt', name: 'Kısa yakıt düzeltme (STFT)', unit: '%', n: 1, f: d => trim(d[0]), min: -25, max: 25, warn: v => Math.abs(v) >= 18, wlo: -18, whi: 18 },
+    { pid: '07', g: 'Yakıt', name: 'Uzun yakıt düzeltme (LTFT)', unit: '%', n: 1, f: d => trim(d[0]), min: -25, max: 25, warn: v => Math.abs(v) >= 12, wlo: -12, whi: 12 },
+    { pid: '08', g: 'Yakıt', name: 'Kısa yakıt düzeltme B2', unit: '%', n: 1, f: d => trim(d[0]), min: -25, max: 25, warn: v => Math.abs(v) >= 18, wlo: -18, whi: 18 },
+    { pid: '09', g: 'Yakıt', name: 'Uzun yakıt düzeltme B2', unit: '%', n: 1, f: d => trim(d[0]), min: -25, max: 25, warn: v => Math.abs(v) >= 12, wlo: -12, whi: 12 },
+    { pid: '23', g: 'Yakıt', name: 'Yakıt rayı basıncı (HPFP)', unit: 'bar', n: 2, f: d => +(W(d[0], d[1]) * 10 / 100).toFixed(1), max: 250, warn: v => v < 15 && v > 0, wlo: 15 },
     { pid: '22', g: 'Yakıt', name: 'Yakıt rayı basıncı (vakuma göre)', unit: 'kPa', n: 2, f: d => +(W(d[0], d[1]) * 0.079).toFixed(1), max: 0 },
     { pid: '59', g: 'Yakıt', name: 'Yakıt rayı mutlak basıncı', unit: 'bar', n: 2, f: d => +(W(d[0], d[1]) * 10 / 100).toFixed(1), max: 250 },
     { pid: '0A', g: 'Yakıt', name: 'Yakıt basıncı', unit: 'kPa', n: 1, f: d => d[0] * 3, max: 765 },
@@ -102,13 +102,13 @@
     { pid: 'A2', g: 'Yakıt', name: 'Silindir yakıt miktarı', unit: 'mg/st', n: 2, f: d => +(W(d[0], d[1]) / 32).toFixed(2), max: 80 },
     { pid: '5D', g: 'Yakıt', name: 'Enjeksiyon zamanlaması', unit: '°', n: 2, f: d => +(W(d[0], d[1]) / 128 - 210).toFixed(1), min: -60, max: 60 },
     { pid: '44', g: 'Yakıt', name: 'İstenen lambda', unit: 'λ', n: 2, f: lam, min: 0.6, max: 1.5 },
-    { pid: '2F', g: 'Yakıt', name: 'Yakıt deposu seviyesi', unit: '%', n: 1, f: d => pct(d[0]), max: 100, warn: v => v <= 12 },
+    { pid: '2F', g: 'Yakıt', name: 'Yakıt deposu seviyesi', unit: '%', n: 1, f: d => pct(d[0]), max: 100, warn: v => v <= 12, wlo: 12 },
     { pid: '52', g: 'Yakıt', name: 'Etanol oranı', unit: '%', n: 1, f: d => pct(d[0]), max: 100 },
     { pid: '2E', g: 'Yakıt', name: 'Kanister temizleme (EVAP)', unit: '%', n: 1, f: d => pct(d[0]), max: 100 },
     { pid: '32', g: 'Yakıt', name: 'EVAP buhar basıncı', unit: 'Pa', n: 2, f: d => +(SW(d[0], d[1]) / 4).toFixed(1), min: -1000, max: 1000 },
     { pid: '53', g: 'Yakıt', name: 'Mutlak EVAP basıncı', unit: 'kPa', n: 2, f: d => +(W(d[0], d[1]) / 200).toFixed(2), max: 120 },
     { pid: '2C', g: 'Yakıt', name: 'EGR komutu', unit: '%', n: 1, f: d => pct(d[0]), max: 100 },
-    { pid: '2D', g: 'Yakıt', name: 'EGR hatası', unit: '%', n: 1, f: d => trim(d[0]), min: -50, max: 50, warn: v => Math.abs(v) >= 20 },
+    { pid: '2D', g: 'Yakıt', name: 'EGR hatası', unit: '%', n: 1, f: d => trim(d[0]), min: -50, max: 50, warn: v => Math.abs(v) >= 20, wlo: -20, whi: 20 },
 
     // --- Oksijen / Lambda Sensörleri ---
     { pid: '14', g: 'Oksijen sensörü', name: 'Ön O2 voltajı (B1S1)', unit: 'V', n: 2, f: d => +(d[0] / 200).toFixed(3), max: 1.1 },
@@ -123,7 +123,7 @@
     { pid: '56', g: 'Oksijen sensörü', name: 'İkincil uzun O2 düzeltme', unit: '%', n: 1, f: d => trim(d[0]), min: -25, max: 25 },
 
     // --- Elektrik ---
-    { pid: '42', g: 'Elektrik', name: 'Beyin (akü) voltajı', unit: 'V', n: 2, f: d => +(W(d[0], d[1]) / 1000).toFixed(2), min: 10, max: 16, warn: v => v < 11.9 || v > 15.0 },
+    { pid: '42', g: 'Elektrik', name: 'Beyin (akü) voltajı', unit: 'V', n: 2, f: d => +(W(d[0], d[1]) / 1000).toFixed(2), min: 10, max: 16, warn: v => v < 11.9 || v > 15.0, wlo: 11.9, whi: 15 },
     { pid: '5B', g: 'Elektrik', name: 'Yardımcı akü / kapasitör durumu', unit: '%', n: 1, f: d => pct(d[0]), max: 100 },
 
     // --- Sayaçlar & Teşhis Bilgisi ---
@@ -202,9 +202,22 @@
       id: 'sayac',
       name: 'Akü & Teşhis Sayaçları',
       desc: 'Voltaj, ECU km, çalışma süresi, silme sonrası yol/ısınma',
-      keys: ['42', '01', 'A6', '1F', '31', '4E', '30', '21', '4D'].map(p => 'obd:' + p)
+      keys: ['42', 'elm:rv', '01', 'A6', '1F', '31', '4E', '30', '21', '4D'].map(p => (p.includes(':') ? p : 'obd:' + p))
+    },
+    {
+      id: 'yakit',
+      name: 'Yakıt Tüketimi & Yolculuk',
+      desc: 'Anlık L/100 km ve L/sa, hız, devir, yük, toplam yakıt düzeltme, depo',
+      keys: ['calc:l100', 'calc:fuelLh', 'obd:0D', 'obd:0C', 'obd:04', 'obd:11', 'calc:trim', 'obd:2F']
+    },
+    {
+      id: 'turbo',
+      name: 'Turbo, Tork & Güç',
+      desc: 'Göreceli turbo basıncı (bar), gerçek tork (Nm), tahmini güç, MAP, avans, emme sıcaklığı',
+      keys: ['calc:boost', 'calc:torque', 'calc:power', 'obd:0B', 'obd:33', 'obd:0C', 'obd:11', 'obd:0E', 'obd:0F', 'obd:77', 'calc:kmh1000']
     }
   ];
+  P.PRESETS_VER = 2;
 
   if (typeof module !== 'undefined' && module.exports) module.exports = P;
 })(typeof window !== 'undefined' ? window : globalThis);

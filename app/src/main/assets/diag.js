@@ -149,7 +149,7 @@
         for (let i = 0; i + 1 < d.length; i += 2) {
           if (!d[i] && !d[i + 1]) continue;
           const code = P.decode2(d[i], d[i + 1]);
-          list.push({ code, desc: P.describe(code), src: OBD_SRC[m.h] || (m.h || 'Motor') });
+          list.push({ code, desc: P.describe(code), hint: P.hintFor ? P.hintFor(code) : '', src: OBD_SRC[m.h] || (m.h || 'Motor') });
         }
       }
       out[key] = list;
@@ -324,6 +324,6 @@
     return out;
   }
 
-  Object.assign(P, { findAnyEcu, readEcu, clearEcu, psaBlocked, readObdCodes, clearObd, readVin, readMil, supportedPids, readPid, selectEngineObd, selectTcuObd, parseUds, parseKwp, readDid, scanDids, detectProto, rawNumber, scaleDid, didHex });
+  Object.assign(P, { findAnyEcu, readEcu, clearEcu, psaBlocked, readObdCodes, clearObd, readVin, readMil, supportedPids, readPid, obdQuery, selectEngineObd, selectTcuObd, parseUds, parseKwp, readDid, scanDids, detectProto, rawNumber, scaleDid, didHex });
   if (typeof module !== 'undefined' && module.exports) module.exports = P;
 })(typeof window !== 'undefined' ? window : globalThis);

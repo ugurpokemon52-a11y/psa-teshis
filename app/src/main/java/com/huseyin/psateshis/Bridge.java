@@ -2,11 +2,19 @@ package com.huseyin.psateshis;
 
 import android.Manifest;
 import android.bluetooth.BluetoothAdapter;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
@@ -15,11 +23,16 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class Bridge {
     final MainActivity act;
     final WebView web;
     final ObdLink obd;
+    final Handler ui = new Handler(Looper.getMainLooper());
+    TextToSpeech tts;
+    volatile boolean ttsReady;
+    String ttsPending;
 
     Bridge(MainActivity act, WebView web) {
         this.act = act;
@@ -162,6 +175,85 @@ public class Bridge {
             i.putExtra(Intent.EXTRA_TEXT, text);
             act.startActivity(Intent.createChooser(i, "Paylaş"));
         });
+    }
+
+    /** Uyarı titreşimi. pattern: "açık,kapalı,açık..." milisaniye, ör. "350,150,350" */
+    @JavascriptInterface
+    @SuppressWarnings("deprecation")
+    public void vibrate(String pattern) {
+        try {
+            Vibrator v = (Vibrator) act.getSystemService(Context.VIBRATOR_SERVICE);
+            if (v == null || !v.hasVibrator()) return;
+            String[] parts = (pattern == null || pattern.trim().isEmpty() ? "300" : pattern).split(",");
+            long[] t = new long[parts.length + 1];
+            t[0] = 0;
+            for (int i = 0; i < parts.length; i++) {
+                long ms = Long.parseLong(parts[i].trim());
+                t[i + 1] = Math.max(0, Math.min(3000, ms));
+            }
+            v.vibrate(VibrationEffect.createWaveform(t, -1));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Kısa çift bip (alarm ses kanalı) */
+    @JavascriptInterface
+    public void beep() {
+        ui.post(() -> {
+            try {
+                final ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_ALARM, 85);
+                tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 500);
+                ui.postDelayed(tg::release, 900);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    /** Türkçe sesli uyarı (telefonun metin okuma motoru) */
+    @JavascriptInterface
+    public void speak(String text) {
+        final String t = text == null ? "" : text;
+        ui.post(() -> {
+            try {
+                if (tts == null) {
+                    ttsPending = t;
+                    tts = new TextToSpeech(act.getApplicationContext(), status -> {
+                        ttsReady = status == TextToSpeech.SUCCESS;
+                        if (!ttsReady || tts == null) return;
+                        tts.setLanguage(new Locale("tr", "TR"));
+                        if (ttsPending != null) {
+                            tts.speak(ttsPending, TextToSpeech.QUEUE_FLUSH, null, "psa");
+                            ttsPending = null;
+                        }
+                    });
+                } else if (ttsReady) {
+                    tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "psa");
+                } else {
+                    ttsPending = t;
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    /** Yedek geri yükleme: dosya seçtirir, içerik "fileImport" olayı ile gelir */
+    @JavascriptInterface
+    public void importFile() {
+        act.runOnUiThread(act::startImport);
+    }
+
+    /** Raporu Android yazdırma ekranına gönderir (PDF olarak kaydet seçeneği dahil) */
+    @JavascriptInterface
+    public void printHtml(String title, String html) {
+        act.runOnUiThread(() -> act.printHtml(title, html));
+    }
+
+    void shutdown() {
+        try {
+            if (tts != null) tts.shutdown();
+        } catch (Exception ignored) {
+        }
+        tts = null;
     }
 
     @JavascriptInterface
