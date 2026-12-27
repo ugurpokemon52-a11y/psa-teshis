@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 
 public class Bridge {
+    static volatile Bridge active;
     final MainActivity act;
     final WebView web;
     final ObdLink obd;
@@ -38,6 +39,7 @@ public class Bridge {
         this.act = act;
         this.web = web;
         this.obd = new ObdLink(act.getApplicationContext(), this);
+        active = this;
     }
 
     void emit(String ev, String payload) {
@@ -248,7 +250,48 @@ public class Bridge {
         act.runOnUiThread(() -> act.printHtml(title, html));
     }
 
+    /** Android 13+ bildirim izni isteği (arka plan sürüş bildirimi için) */
+    @JavascriptInterface
+    public void requestNotifPermission() {
+        if (Build.VERSION.SDK_INT >= 33 && act.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            act.runOnUiThread(() -> act.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, MainActivity.REQ_NOTIF));
+        }
+    }
+
+    /** Arka plan sürüş izleme servisini başlatır / günceller */
+    @JavascriptInterface
+    public void bgStart(String title, String text) {
+        ui.post(() -> {
+            try {
+                if (Build.VERSION.SDK_INT >= 34 && !hasBtPermission()) return;
+                Intent i = new Intent(act, DriveService.class)
+                        .setAction(DriveService.ACTION_UPDATE)
+                        .putExtra("title", title == null ? "" : title)
+                        .putExtra("text", text == null ? "" : text);
+                act.startForegroundService(i);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void bgUpdate(String title, String text) {
+        bgStart(title, text);
+    }
+
+    @JavascriptInterface
+    public void bgStop() {
+        ui.post(() -> {
+            try {
+                act.stopService(new Intent(act, DriveService.class));
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
     void shutdown() {
+        if (active == this) active = null;
+        bgStop();
         try {
             if (tts != null) tts.shutdown();
         } catch (Exception ignored) {

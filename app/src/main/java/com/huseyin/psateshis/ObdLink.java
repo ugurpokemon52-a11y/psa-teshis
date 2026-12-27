@@ -27,6 +27,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -54,6 +55,7 @@ public class ObdLink {
     final StringBuilder buf = new StringBuilder();
     volatile boolean connected;
     volatile int session = 0;
+    volatile int bleMtu = 20;
     ScanCallback scanCb;
 
     ObdLink(Context c, Bridge b) {
@@ -223,7 +225,20 @@ public class ObdLink {
     }
 
     private void connectBle(BluetoothDevice d, final int my) {
+        bleMtu = 20;
         final BluetoothGattCallback cb = new BluetoothGattCallback() {
+            boolean discovering = false;
+
+            private void startDiscover(BluetoothGatt g) {
+                if (my != session || discovering) return;
+                discovering = true;
+                try {
+                    g.discoverServices();
+                } catch (Exception e) {
+                    br.emit("btError", "BLE servis taraması başlatılamadı: " + e.getMessage());
+                }
+            }
+
             @Override
             public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
                 if (my != session) {
@@ -234,7 +249,13 @@ public class ObdLink {
                     return;
                 }
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    g.discoverServices();
+                    boolean mtuReq = false;
+                    try {
+                        mtuReq = g.requestMtu(247);
+                    } catch (Exception ignored) {
+                    }
+                    if (!mtuReq) startDiscover(g);
+                    else main.postDelayed(() -> startDiscover(g), 900);
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     boolean was = connected;
                     connected = false;
@@ -249,7 +270,19 @@ public class ObdLink {
             }
 
             @Override
+            public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
+                if (my != session) return;
+                if (status == BluetoothGatt.GATT_SUCCESS && mtu > 23) bleMtu = Math.min(244, mtu - 3);
+                startDiscover(g);
+            }
+
+            @Override
             public void onServicesDiscovered(BluetoothGatt g, int status) {
+                if (my != session) return;
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    br.emit("btError", "BLE servisleri okunamadı (kod " + status + ")");
+                    return;
+                }
                 pickCharacteristics(g);
                 if (wch == null || nch == null) {
                     br.emit("btError", "Bu cihazda OBD veri kanalı bulunamadı. Klasik Bluetooth ile dene.");
@@ -274,17 +307,24 @@ public class ObdLink {
 
             @Override
             public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor descriptor, int status) {
+                if (my != session) return;
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    br.emit("btError", "BLE bildirim kanalı açılamadı (kod " + status + ")");
+                    return;
+                }
                 bleReady();
             }
 
             @Override
             public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic ch, byte[] value) {
+                if (my != session) return;
                 if (value != null) onBytes(value, value.length);
             }
 
             @Override
             @SuppressWarnings("deprecation")
             public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic ch) {
+                if (my != session) return;
                 byte[] v = ch.getValue();
                 if (v != null) onBytes(v, v.length);
             }
@@ -351,28 +391,49 @@ public class ObdLink {
     }
 
     void send(String cmd) {
-        byte[] data = (cmd + "\r").getBytes(StandardCharsets.US_ASCII);
+        final byte[] data = (cmd + "\r").getBytes(StandardCharsets.US_ASCII);
         try {
             if (sock != null && out != null) {
                 out.write(data);
                 out.flush();
             } else if (gatt != null && wch != null) {
-                int wt = (wch.getProperties() & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
-                        ? BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-                        : BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
-                if (Build.VERSION.SDK_INT >= 33) {
-                    gatt.writeCharacteristic(wch, data, wt);
-                } else {
-                    wch.setWriteType(wt);
-                    wch.setValue(data);
-                    gatt.writeCharacteristic(wch);
-                }
+                final int my = session;
+                sendBleChunk(data, 0, my);
             } else {
                 br.emit("btError", "Bağlı değil");
             }
         } catch (Exception e) {
             br.emit("btError", "Gönderilemedi: " + e.getMessage());
         }
+    }
+
+    private void sendBleChunk(final byte[] data, final int offset, final int my) {
+        main.post(() -> {
+            if (my != session) return;
+            final BluetoothGatt g = gatt;
+            final BluetoothGattCharacteristic c = wch;
+            if (g == null || c == null) return;
+            try {
+                int chunk = Math.max(20, bleMtu);
+                int end = Math.min(data.length, offset + chunk);
+                byte[] part = (offset == 0 && end == data.length) ? data : Arrays.copyOfRange(data, offset, end);
+                int wt = (c.getProperties() & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+                        ? BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                        : BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
+                if (Build.VERSION.SDK_INT >= 33) {
+                    g.writeCharacteristic(c, part, wt);
+                } else {
+                    c.setWriteType(wt);
+                    c.setValue(part);
+                    g.writeCharacteristic(c);
+                }
+                if (end < data.length) {
+                    main.postDelayed(() -> sendBleChunk(data, end, my), 25);
+                }
+            } catch (Exception e) {
+                br.emit("btError", "Gönderilemedi: " + e.getMessage());
+            }
+        });
     }
 
     void disconnect() {

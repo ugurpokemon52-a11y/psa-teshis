@@ -43,10 +43,17 @@
         continue;
       }
       if (!headers) {
-        if (/^[0-9A-F]{3}$/.test(compact)) { pend = { len: parseInt(compact, 16), d: [] }; continue; }
+        if (/^[0-9A-F]{3}$/.test(compact)) { pend = { len: parseInt(compact, 16), d: [], sn: 0 }; continue; }
         const m = compact.match(/^([0-9A-F]):([0-9A-F]+)$/);
         if (m) {
           if (!pend) continue;
+          const seq = parseInt(m[1], 16);
+          if (seq !== pend.sn) {
+            out.msgs.push({ h: null, d: pend.d, partial: true, want: pend.len, seqErr: true });
+            pend = null;
+            continue;
+          }
+          pend.sn = (pend.sn + 1) & 0x0F;
           pend.d.push(...fromHex(m[2]));
           if (pend.d.length >= pend.len) { out.msgs.push({ h: null, d: pend.d.slice(0, pend.len) }); pend = null; }
           continue;
@@ -70,6 +77,13 @@
       } else if (pci === 2) {
         const a = asm[hdr];
         if (!a) continue;
+        const seq = b[0] & 0x0F;
+        if (seq !== a.sn) {
+          out.msgs.push({ h: hdr, d: a.d, partial: true, want: a.len, seqErr: true });
+          delete asm[hdr];
+          continue;
+        }
+        a.sn = (a.sn + 1) & 0x0F;
         a.d.push(...b.slice(1));
         if (a.d.length >= a.len) { out.msgs.push({ h: hdr, d: a.d.slice(0, a.len) }); delete asm[hdr]; }
       }

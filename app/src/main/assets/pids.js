@@ -94,7 +94,7 @@
     { pid: '08', g: 'Yakıt', name: 'Kısa yakıt düzeltme B2', unit: '%', n: 1, f: d => trim(d[0]), min: -25, max: 25, warn: v => Math.abs(v) >= 18, wlo: -18, whi: 18 },
     { pid: '09', g: 'Yakıt', name: 'Uzun yakıt düzeltme B2', unit: '%', n: 1, f: d => trim(d[0]), min: -25, max: 25, warn: v => Math.abs(v) >= 12, wlo: -12, whi: 12 },
     { pid: '23', g: 'Yakıt', name: 'Yakıt rayı basıncı (HPFP)', unit: 'bar', n: 2, f: d => +(W(d[0], d[1]) * 10 / 100).toFixed(1), max: 250, warn: v => v < 15 && v > 0, wlo: 15 },
-    { pid: '22', g: 'Yakıt', name: 'Yakıt rayı basıncı (vakuma göre)', unit: 'kPa', n: 2, f: d => +(W(d[0], d[1]) * 0.079).toFixed(1), max: 0 },
+    { pid: '22', g: 'Yakıt', name: 'Yakıt rayı basıncı (vakuma göre)', unit: 'kPa', n: 2, f: d => +(W(d[0], d[1]) * 0.079).toFixed(1), max: 550 },
     { pid: '59', g: 'Yakıt', name: 'Yakıt rayı mutlak basıncı', unit: 'bar', n: 2, f: d => +(W(d[0], d[1]) * 10 / 100).toFixed(1), max: 250 },
     { pid: '0A', g: 'Yakıt', name: 'Yakıt basıncı', unit: 'kPa', n: 1, f: d => d[0] * 3, max: 765 },
     { pid: '5E', g: 'Yakıt', name: 'Anlık yakıt tüketimi', unit: 'L/sa', n: 2, f: d => +(W(d[0], d[1]) / 20).toFixed(2), max: 30 },
@@ -183,14 +183,14 @@
     {
       id: 'puretech',
       name: '1.2 PureTech Turbo & Yakıt',
-      desc: 'HPFP yakıt rayı, turbo/MAP basıncı, trim, lambda, avans',
-      keys: ['23', '0B', '70', '0F', '77', '06', '07', '44', '0E', '11', '3C'].map(p => 'obd:' + p)
+      desc: 'HPFP yakıt rayı, turbo/MAP basıncı, LSPI yük riski, trim, lambda, avans',
+      keys: ['23', '0B', '70', '0F', '77', '06', '07', '44', '0E', '11', '3C', 'calc:lspi'].map(p => (p.includes(':') ? p : 'obd:' + p))
     },
     {
       id: 'eat6',
       name: 'EAT6 & Tork / Yük',
-      desc: 'Devir, hız, istenen/gerçek tork, vites oranı, gaz pedalı',
-      keys: ['0C', '0D', '61', '62', '63', '8E', 'A4', '49', '5A', '04'].map(p => 'obd:' + p)
+      desc: 'Tahmini vites & kilit, konvertör kayması, devir, hız, tork, vites oranı',
+      keys: ['calc:gear', 'calc:slip', '0C', '0D', '61', '62', '63', '8E', 'A4', '49', '5A', '04'].map(p => (p.includes(':') ? p : 'obd:' + p))
     },
     {
       id: 'egzoz',
@@ -217,7 +217,7 @@
       keys: ['calc:boost', 'calc:torque', 'calc:power', 'obd:0B', 'obd:33', 'obd:0C', 'obd:11', 'obd:0E', 'obd:0F', 'obd:77', 'calc:kmh1000']
     }
   ];
-  P.PRESETS_VER = 2;
+  P.PRESETS_VER = 3;
 
   if (typeof module !== 'undefined' && module.exports) module.exports = P;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -16,10 +16,10 @@ android {
 
     signingConfigs {
         release {
-            storeFile file('psateshis.jks')
-            storePassword 'psateshis2026'
-            keyAlias 'psateshis'
-            keyPassword 'psateshis2026'
+            storeFile file(System.getenv('KEYSTORE_FILE') ?: 'psateshis.jks')
+            storePassword System.getenv('KEYSTORE_PASSWORD') ?: 'psateshis2026'
+            keyAlias System.getenv('KEY_ALIAS') ?: 'psateshis'
+            keyPassword System.getenv('KEY_PASSWORD') ?: 'psateshis2026'
         }
     }
 

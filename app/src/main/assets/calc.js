@@ -89,6 +89,30 @@
       info: 'Hız / devir × 1000. Her viteste sabit bir değer verir: vitesi ve tork konvertörü kilitlenmesini anlamaya yarar.',
       deps: sup => (sup1(sup, '0C') && sup1(sup, '0D') ? ['obd:0C', 'obd:0D'] : null),
       f: v => { const n = num(v['obd:0C']), s = num(v['obd:0D']); return n == null || s == null || n < 600 || s < 5 ? null : r1(s / n * 1000); }
+    },
+    {
+      key: 'calc:gear', name: 'EAT6 vites & konvertör', unit: '', txt: true, max: 0,
+      info: 'Hız/devir oranı (ve varsa PID A4) üzerinden C4 B7 1.2 PureTech EAT6 dişli oranlarına göre tahmini vites ve tork konvertörü kilit durumu.',
+      deps: sup => (sup1(sup, '0C') && sup1(sup, '0D') ? ['obd:0C', 'obd:0D'].concat(sup1(sup, 'A4') ? ['obd:A4'] : []) : null),
+      f: v => { const e = eat6Analyze(v); return e ? e.label : null; }
+    },
+    {
+      key: 'calc:gearNum', name: 'EAT6 tahmini vites', unit: 'vites', min: 0, max: 6,
+      info: 'Sayısal vites tahmini (0 = duruyor, 1–6 = D1–D6). Grafik ve CSV kaydı için uygundur.',
+      deps: sup => (sup1(sup, '0C') && sup1(sup, '0D') ? ['obd:0C', 'obd:0D'].concat(sup1(sup, 'A4') ? ['obd:A4'] : []) : null),
+      f: v => { const e = eat6Analyze(v); return e ? e.gear : null; }
+    },
+    {
+      key: 'calc:slip', name: 'EAT6 konvertör kayması', unit: '%', min: 0, max: 35,
+      info: '50 km/s üstü sabit hızda %3 altı konvertörün kilitli olduğunu gösterir. Düz yolda yüksek hızda sürekli %10 üstü kalıyorsa konvertör kilidi (P0741) veya şanzıman yağı kontrol edilmeli.',
+      deps: sup => (sup1(sup, '0C') && sup1(sup, '0D') ? ['obd:0C', 'obd:0D'].concat(sup1(sup, 'A4') ? ['obd:A4'] : []) : null),
+      f: v => { const e = eat6Analyze(v); return e && e.slip != null ? e.slip : null; }
+    },
+    {
+      key: 'calc:lspi', name: 'PureTech LSPI yük riski', unit: '%', min: 0, max: 100, whi: 80,
+      info: '1.2 PureTech turbo motorda düşük devirde (1100–2300 dev/dk) yüksek yük/basınç ve avans kısılması (erken ateşleme / süper vuruntu) riski. %80 üstünde vites küçültün veya gazı azaltın.',
+      deps: sup => (sup1(sup, '0C') && sup1(sup, '04') ? ['obd:0C', 'obd:04'].concat(['0B', '0E', '05', '5C'].filter(p => sup1(sup, p)).map(p => 'obd:' + p)) : null),
+      f: lspiRisk
     }
   ];
   P.CALCS.forEach(d => {
@@ -416,10 +440,129 @@
     return { findings: F, counts };
   }
 
+  /* ---------- EAT6 vites & tork konvertörü kilit (lock-up) analizi ---------- */
+  P.EAT6_GEARS = [
+    { g: 1, kmh1000: 8.47, ratio: 4.148 },
+    { g: 2, kmh1000: 14.71, ratio: 2.370 },
+    { g: 3, kmh1000: 22.22, ratio: 1.556 },
+    { g: 4, kmh1000: 29.41, ratio: 1.155 },
+    { g: 5, kmh1000: 38.46, ratio: 0.859 },
+    { g: 6, kmh1000: 47.62, ratio: 0.686 }
+  ];
+
+  function eat6Analyze(v) {
+    const rpm = num(v['obd:0C']), spd = num(v['obd:0D']), a4 = num(v['obd:A4']);
+    if (rpm == null || spd == null) return null;
+    if (rpm < 400) return { gear: 0, label: 'Motor kapalı', lock: '–', lockCode: 'off', slip: null };
+    if (spd < 3) return { gear: 0, label: 'Duruyor', lock: 'Açık', lockCode: 'open', slip: 0 };
+    if (rpm < 550) return null;
+    const k = spd / rpm * 1000;
+    let G = null;
+    if (a4 != null && a4 > 0.4 && a4 < 5.5) {
+      let best = null, bestErr = Infinity;
+      for (const x of P.EAT6_GEARS) {
+        const err = Math.abs(x.ratio - a4) / x.ratio;
+        if (err < bestErr) { bestErr = err; best = x; }
+      }
+      if (best && bestErr <= 0.22) G = best;
+    }
+    if (!G) {
+      const gears = P.EAT6_GEARS;
+      if (k <= gears[0].kmh1000 * 1.06) G = gears[0];
+      else if (k > gears[5].kmh1000 * 1.07) G = gears[5];
+      else {
+        let best = null, bestDiff = Infinity;
+        for (const x of gears) {
+          if (k >= x.kmh1000 * 0.82 && k <= x.kmh1000 * 1.07) {
+            const diff = Math.abs(k - x.kmh1000);
+            if (diff < bestDiff) { bestDiff = diff; best = x; }
+          }
+        }
+        if (best) G = best;
+        else {
+          for (let i = 1; i < gears.length; i++) {
+            if (k > gears[i - 1].kmh1000 * 1.06 && k < gears[i].kmh1000) { G = gears[i]; break; }
+          }
+          if (!G) G = gears[5];
+        }
+      }
+    }
+    const rawSlip = (G.kmh1000 - k) / G.kmh1000 * 100;
+    const slip = r1(Math.max(0, Math.min(65, rawSlip)));
+    const absSlip = Math.abs(rawSlip);
+    let lock, lockCode;
+    if (absSlip <= 3.5) { lock = 'Kilitli'; lockCode = 'lock'; }
+    else if (slip <= 12) { lock = 'Kayıyor'; lockCode = 'slip'; }
+    else { lock = 'Açık'; lockCode = 'open'; }
+    const label = 'D' + G.g + ' · ' + lock + (lockCode === 'lock' ? '' : ' (%' + Math.round(slip) + ')');
+    return { gear: G.g, label, lock, lockCode, slip, kmh1000: r1(k) };
+  }
+
+  /* ---------- 1.2 PureTech LSPI (düşük devir erken ateşleme) yük riski ---------- */
+  function lspiRisk(v) {
+    const rpm = num(v['obd:0C']), load = num(v['obd:04']);
+    if (rpm == null || load == null) return null;
+    if (rpm < 1050 || rpm > 2450 || load < 55) return 0;
+    const rpmFactor = rpm <= 1850 ? 1 : (2450 - rpm) / 600;
+    const loadFactor = Math.max(0, Math.min(1, (load - 55) / 40));
+    let score = rpmFactor * loadFactor * 72;
+    const map = num(v['obd:0B']);
+    if (map != null && map > 135) score += Math.min(16, (map - 135) * 0.22) * rpmFactor;
+    const adv = num(v['obd:0E']);
+    if (adv != null && adv <= 3) score += Math.min(18, (4 - adv) * 3) * rpmFactor;
+    const ect = num(v['obd:05']), eot = num(v['obd:5C']);
+    if ((ect != null && ect < 72) || (eot != null && eot < 68)) score += 10 * loadFactor;
+    return Math.max(0, Math.min(100, Math.round(score)));
+  }
+
+  /* ---------- Termostat & ısınma eğrisi analizi ---------- */
+  // trace: [[tSec, ect, oil, rpm], ...]
+  function analyzeWarmup(trace) {
+    const pts = (trace || []).filter(p => Array.isArray(p) && typeof p[0] === 'number' && isFinite(p[0]) && typeof p[1] === 'number' && isFinite(p[1]));
+    if (pts.length < 3) {
+      return { ok: false, lvl: 'info', title: 'Yetersiz veri', text: 'Analiz için en az birkaç ölçüm gerekli.' };
+    }
+    const startTemp = pts[0][1];
+    const endTemp = pts[pts.length - 1][1];
+    const maxTemp = Math.max(...pts.map(p => p[1]));
+    const durationSec = Math.max(1, Math.round(pts[pts.length - 1][0] - pts[0][0]));
+    const climbEnd = pts.find(p => p[1] >= 82) || pts[pts.length - 1];
+    const climbDt = (climbEnd[0] - pts[0][0]) / 60;
+    const ratePerMin = climbDt >= 0.25 ? r1((climbEnd[1] - startTemp) / climbDt) : r1((endTemp - startTemp) / (durationSec / 60));
+    let openTemp = null;
+    for (let i = 2; i < pts.length; i++) {
+      const prev = pts[i - 1][1], cur = pts[i][1];
+      if (prev >= 83 && prev <= 107) {
+        if (cur <= prev - 1.2) { openTemp = r1(prev); break; }
+        if (i + 2 < pts.length && (prev - startTemp >= 4) && pts[i + 2][1] - prev <= 0.5) { openTemp = r1(prev); break; }
+      }
+    }
+    let lvl, title, text;
+    if (maxTemp >= 110) {
+      lvl = 'bad';
+      title = 'Hararet yüksek (aşırı ısınma)';
+      text = 'Soğutma suyu ' + f1(maxTemp) + ' °C seviyesine çıktı. Termostat kapalı kalmış, fan devresi veya su pompası sorunlu olabilir.';
+    } else if ((durationSec >= 480 && maxTemp < 76) || (startTemp <= 50 && durationSec >= 360 && endTemp < 72 && ratePerMin < 1.8)) {
+      lvl = 'warn';
+      title = 'Motor geç ısınıyor (termostat açık kalıyor olabilir)';
+      text = Math.round(durationSec / 60) + ' dk sonunda su ' + f1(endTemp) + ' °C (hız ' + f1(ratePerMin) + ' °C/dk). C4 B7 elektronik termostatı erken açıyor veya sızdırıyor olabilir (P0128); soğuk çalışma yağa yakıt karışmasına ve yağlı trigerin yıpranmasına yol açar.';
+    } else if (maxTemp >= 82) {
+      lvl = 'ok';
+      title = 'Isınma ve termostat normal';
+      text = 'Su ' + f1(startTemp) + ' °C → ' + f1(endTemp) + ' °C (en yüksek ' + f1(maxTemp) + ' °C, ısınma hızı ' + f1(ratePerMin) + ' °C/dk)' +
+        (openTemp != null ? ', termostat dengelenme noktası ~' + f1(openTemp) + ' °C.' : '.');
+    } else {
+      lvl = 'info';
+      title = 'Isınma tamamlanmadı';
+      text = 'Su şu an ' + f1(endTemp) + ' °C (' + f1(ratePerMin) + ' °C/dk). Kesin termostat yorumu için su 85 °C üstüne çıkana veya en az 8 dk dolana kadar sürdürün.';
+    }
+    return { ok: true, lvl, title, text, startTemp: r1(startTemp), endTemp: r1(endTemp), maxTemp: r1(maxTemp), durationSec, ratePerMin, openTemp };
+  }
+
   Object.assign(P, {
     fuelDeps, fuelLh, newTrip, tripStep, tripSummary, PerfRun, perfInterp: interp,
     batterySoc, restVerdict, crankVerdict, chargeVerdict, crankAnalyze, oilConsumption, parseTrDate,
-    stats, crossings, analyzeHealth
+    stats, crossings, analyzeHealth, eat6Analyze, lspiRisk, analyzeWarmup
   });
   if (typeof module !== 'undefined' && module.exports) module.exports = P;
 })(typeof window !== 'undefined' ? window : globalThis);

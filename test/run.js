@@ -327,6 +327,94 @@ function healthTests() {
   ok(sim.state(50).spd >= 119 && sim.state(50).rpm === sim.state(50).spd * 21, 'demo seyir 120 km/s');
 }
 
+async function newFixesAndFeaturesTests() {
+  console.log('Birim & uçtan uca: ISO-TP sn, PID_LEN, EAT6, LSPI, termostat, DID şablonları');
+  // 1) ISO-TP sıra numarası doğrulama ve 0x0F -> 0x00 sarmalama
+  let r = P.parseResponse('688 10 0F 59 02 FF 05 24 00\r688 21 28 00 16 64 2C 01 35\r688 23 00 50 55 55 55 55 55', { rx: '688' });
+  ok(r.msgs.length === 1 && r.msgs[0].partial && r.msgs[0].seqErr === true, 'ISO-TP başlıkta sıra atlama yakalanır');
+  r = P.parseResponse('00F\r0: 59 02 FF 05 24 00\r2: 28 00 16 64 2C 01 35', { headers: false });
+  ok(r.msgs.length === 1 && r.msgs[0].partial && r.msgs[0].seqErr === true, 'ISO-TP başlıksız modda sıra atlama yakalanır');
+  // 16 çerçevelik sarmalama (sn: 1..F, 0, 1)
+  const totalBytes = 6 + 17 * 7; // 125 bayt
+  const lines = ['688 10 ' + P.h2(totalBytes) + ' 62 D4 0A 01 02 03'];
+  let sn = 1;
+  for (let i = 0; i < 17; i++) {
+    lines.push('688 ' + P.h2(0x20 | (sn & 0x0F)) + ' 01 02 03 04 05 06 07');
+    sn = (sn + 1) & 0x0F;
+  }
+  r = P.parseResponse(lines.join('\r'), { rx: '688' });
+  ok(r.msgs.length === 1 && !r.msgs[0].partial && !r.msgs[0].seqErr && r.msgs[0].d.length === totalBytes, 'ISO-TP 0x0F->0x00 sıra sarmalama');
+
+  // 2) readVin: NODI baytsız ham 17 bayt ve fiziksel 7E0 okuma
+  const rawVin = 'VF7NCHNYTFY123456'.split('').map(c => c.charCodeAt(0));
+  ok(P.parseVinMsgs([{ d: [0x49, 0x02, ...rawVin] }]) === 'VF7NCHNYTFY123456', 'VIN NODI baytsız çözüm');
+  ok(P.parseVinMsgs([{ d: [0x49, 0x02, 0x01, ...rawVin] }]) === 'VF7NCHNYTFY123456', 'VIN NODI baytlı çözüm');
+  ok(P.parseVinMsgs([{ d: [0x49, 0x02, 0x01, ...rawVin], partial: true }]) === '', 'eksik VIN reddedilir');
+
+  // 3) PID_LEN genişletme
+  ok(P.PID_LEN[0x8D] === 1 && P.PID_LEN[0x8E] === 1 && P.PID_LEN[0xA2] === 2 && P.PID_LEN[0x9D] === 4 && P.PID_LEN[0xA4] === 4 && P.PID_LEN[0xA6] === 4, 'PID_LEN yeni sabit PID uzunlukları');
+  const spNew = P.splitMulti([0x41, 0x8E, 0x85, 0xA6, 0x00, 0x1B, 0x77, 0x40], new Set([0x8E, 0xA6]));
+  ok(spNew && spNew[0x8E][0] === 0x85 && P.toHex(spNew[0xA6]) === '00 1B 77 40', 'splitMulti 8E ve A6 bölme');
+
+  // 4) readPendingFast: EAT6 (7E9) bekleyen kodu yakalama
+  const { elm: eTcu } = mkPair({ tcuPending: [0x07, 0x41] });
+  await eTcu.init();
+  const pendTcu = await P.readPendingFast(eTcu);
+  ok(pendTcu.length === 1 && pendTcu[0] === 'P0741', 'kara kutu EAT6 7E9 bekleyen kod: ' + pendTcu.join(','));
+
+  // 5) scaleDid işaretli negatif sayı
+  ok(P.scaleDid([0xFF, 0xEC], { signed: true, scale: 0.1, dec: 1 }) === -2, 'scaleDid 2 bayt işaretli negatif');
+  ok(P.scaleDid([0xFA], { signed: true, scale: 1, dec: 0 }) === -6, 'scaleDid 1 bayt işaretli negatif');
+
+  // 6) PSA_DID_LIB şablonları bütünlük ve uçtan uca deneme
+  ok(Array.isArray(P.PSA_DID_LIB) && P.PSA_DID_LIB.length >= 6, 'PSA_DID_LIB şablon sayısı');
+  ok(P.PSA_DID_LIB.every(t => P.findAnyEcu(t.ecu) && /^[0-9A-F]{4}$/.test(t.hex) && t.name), 'PSA_DID_LIB geçerli şablonlar');
+  const { elm: eLib } = mkPair({});
+  await eLib.init();
+  const rOil = await P.readDid(eLib, P.findAnyEcu('obd_motor'), 0xD40A, 'UDS');
+  const vOil = P.scaleDid(rOil.data, P.PSA_DID_LIB.find(t => t.id === 'pt_oil_p'));
+  ok(rOil.ok && vOil > 2 && vOil < 3.2, 'PSA şablonu motor yağ basıncı: ' + vOil);
+  const rAtf = await P.readDid(eLib, P.findAnyEcu('obd_eat6'), 0xD401, 'UDS');
+  const vAtf = P.scaleDid(rAtf.data, P.PSA_DID_LIB.find(t => t.id === 'eat6_atf'));
+  ok(rAtf.ok && vAtf >= 70 && vAtf <= 85, 'PSA şablonu EAT6 yağ sıcaklığı: ' + vAtf);
+  const rBsi = await P.readDid(eLib, P.findAnyEcu('bsi'), 0xD410, 'UDS');
+  ok(rBsi.ok && P.scaleDid(rBsi.data, P.PSA_DID_LIB.find(t => t.id === 'bsi_soc')) === 84, 'PSA şablonu BSI IBS SOC');
+
+  // 7) EAT6 vites & tork konvertörü kilidi
+  ok(P.eat6Analyze({ 'obd:0C': 0, 'obd:0D': 0 }).gear === 0, 'EAT6 motor kapalı');
+  ok(P.eat6Analyze({ 'obd:0C': 800, 'obd:0D': 0 }).label === 'Duruyor', 'EAT6 duruyor');
+  const g1 = P.eat6Analyze({ 'obd:0C': 2300, 'obd:0D': 15 });
+  ok(g1 && g1.gear === 1 && g1.lockCode === 'open', 'EAT6 D1 kalkış açık: ' + JSON.stringify(g1));
+  const g4 = P.eat6Analyze({ 'obd:0C': 2250, 'obd:0D': 60 });
+  ok(g4 && g4.gear === 4 && g4.lockCode === 'slip', 'EAT6 D4 kayıyor: ' + JSON.stringify(g4));
+  const g6 = P.eat6Analyze({ 'obd:0C': 2520, 'obd:0D': 120 });
+  ok(g6 && g6.gear === 6 && g6.lockCode === 'lock' && g6.slip === 0, 'EAT6 D6 kilitli: ' + JSON.stringify(g6));
+  const gA4 = P.eat6Analyze({ 'obd:0C': 2500, 'obd:0D': 55, 'obd:A4': 1.56 });
+  ok(gA4 && gA4.gear === 3, 'EAT6 PID A4 önceliği: ' + JSON.stringify(gA4));
+  ok(P.calcByKey('calc:gear').f({ 'obd:0C': 2520, 'obd:0D': 120 }) === 'D6 · Kilitli', 'calc:gear etiketi');
+
+  // 8) 1.2 PureTech LSPI yük riski
+  ok(P.lspiRisk({ 'obd:0C': 820, 'obd:04': 24 }) === 0, 'LSPI rölanti 0');
+  ok(P.lspiRisk({ 'obd:0C': 4500, 'obd:04': 95 }) === 0, 'LSPI yüksek devir 0');
+  const lspiHi = P.lspiRisk({ 'obd:0C': 1550, 'obd:04': 92, 'obd:0B': 185, 'obd:0E': -1 });
+  ok(lspiHi >= 80 && P.calcByKey('calc:lspi').warn(lspiHi), 'LSPI yüksek yük uyarısı: ' + lspiHi);
+
+  // 9) Termostat & ısınma eğrisi analizi + demo warmup
+  const wuOk = P.analyzeWarmup([[0, 30], [60, 48], [120, 68], [180, 84], [210, 95], [220, 92], [240, 91]]);
+  ok(wuOk.ok && wuOk.lvl === 'ok' && wuOk.openTemp === 95, 'termostat normal açılma tespiti: ' + JSON.stringify(wuOk));
+  const wuCold = P.analyzeWarmup([[0, 32], [120, 46], [240, 56], [360, 61], [540, 66]]);
+  ok(wuCold.ok && wuCold.lvl === 'warn' && /P0128/.test(wuCold.text), 'termostat açık takılma uyarısı');
+  const wuHot = P.analyzeWarmup([[0, 80], [60, 98], [120, 112]]);
+  ok(wuHot.ok && wuHot.lvl === 'bad', 'termostat aşırı ısınma uyarısı');
+
+  const { elm: eWu, sim: sWu } = mkPair({ drive: true });
+  await eWu.init();
+  sWu.startWarmup();
+  const ect0 = await P.readPid(eWu, P.PIDS.find(d => d.pid === '05'));
+  ok(ect0 >= 30 && ect0 < 45, 'demo warmup soğuk başlangıç: ' + ect0);
+  sWu.stopWarmup();
+}
+
 (async () => {
   await unit();
   await e2e({}, 'normal adaptör');
@@ -337,6 +425,7 @@ function healthTests() {
   await obdModesE2E();
   calcTests();
   healthTests();
+  await newFixesAndFeaturesTests();
   { const { elm } = mkPair({}); await elm.init(); const sc = { ecus: [], obd: await P.readObdCodes(elm) };
     for (const e of P.ECUS) sc.ecus.push(await P.readEcu(elm, e));
     ok(!P.psaBlocked(sc), 'normal araçta pin uyarısı çıkmaz'); }

@@ -344,9 +344,9 @@
      Yalnızca veri uzunluğu kesin bilinen PID'ler birlikte istenir. Cevap tam olarak çözülemezse
      o tur tek tek okunur; iki kez üst üste başarısız olursa bu bağlantı boyunca kapatılır. */
   const PID_LEN = {};
-  [[1, '04 05 06 07 08 09 0A 0B 0D 0E 0F 11 12 13 1C 1D 1E 2C 2D 2E 2F 30 33 45 46 47 48 49 4A 4B 4C 51 52 5A 5B 5C 61 62'],
-    [2, '03 0C 10 14 15 16 17 18 19 1A 1B 1F 21 22 23 31 32 3C 3D 3E 3F 42 43 44 4D 4E 53 59 5D 5E 63'],
-    [4, '24 25 26 27 28 29 2A 2B 34 35 36 37 38 39 3A 3B']].forEach(([n, s]) => {
+  [[1, '04 05 06 07 08 09 0A 0B 0D 0E 0F 11 12 13 1C 1D 1E 2C 2D 2E 2F 30 33 45 46 47 48 49 4A 4B 4C 51 52 5A 5B 5C 61 62 8D 8E'],
+    [2, '03 0C 10 14 15 16 17 18 19 1A 1B 1F 21 22 23 31 32 3C 3D 3E 3F 42 43 44 4D 4E 53 59 5D 5E 63 A2'],
+    [4, '24 25 26 27 28 29 2A 2B 34 35 36 37 38 39 3A 3B 9D A4 A6']].forEach(([n, s]) => {
     s.split(' ').forEach(h => { PID_LEN[parseInt(h, 16)] = n; });
   });
 
@@ -414,8 +414,12 @@
   }
 
   async function readPendingFast(elm) {
-    await P.selectEngineObd(elm);
-    const r = await elm.request('07', { timeout: 3000 });
+    await elm.selectFunctional();
+    let r = await elm.request('07', { rx: null, rxFilter: P.isObdRx, timeout: 3000 });
+    if (!r.msgs.length) {
+      await P.selectEngineObd(elm);
+      r = await elm.request('07', { timeout: 3000 });
+    }
     const out = [];
     for (const m of r.msgs) {
       if (m.d[0] !== 0x47) continue;
@@ -423,7 +427,7 @@
       if (d.length % 2 === 1) d = d.slice(1);
       for (let i = 0; i + 1 < d.length; i += 2) if (d[i] || d[i + 1]) out.push(P.decode2(d[i], d[i + 1]));
     }
-    return out;
+    return Array.from(new Set(out));
   }
 
   Object.assign(P, {

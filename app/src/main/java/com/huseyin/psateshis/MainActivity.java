@@ -24,6 +24,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     static final int REQ_BT = 11;
+    static final int REQ_NOTIF = 12;
     static final int REQ_EXPORT = 20;
     static final int REQ_IMPORT = 21;
 
@@ -93,7 +94,9 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         boolean ok = grantResults.length > 0;
         for (int g : grantResults) if (g != PackageManager.PERMISSION_GRANTED) ok = false;
-        if (bridge != null) bridge.emit("perm", "bt:" + (ok ? "ok" : "no"));
+        if (bridge == null) return;
+        if (requestCode == REQ_BT) bridge.emit("perm", "bt:" + (ok ? "ok" : "no"));
+        else if (requestCode == REQ_NOTIF) bridge.emit("perm", "notif:" + (ok ? "ok" : "no"));
     }
 
     void startExport(String name, String content) {

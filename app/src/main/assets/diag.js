@@ -164,16 +164,25 @@
     return r.msgs.some(m => m.d[0] === 0x44);
   }
 
-  async function readVin(elm) {
-    await elm.selectFunctional();
-    const r = await elm.request('0902', { rx: null, rxFilter: P.isObdRx, timeout: 7000 });
-    for (const m of r.msgs) {
-      if (m.d[0] === 0x49 && m.d[1] === 0x02) {
-        const s = m.d.slice(3).filter(b => b >= 0x20 && b < 0x7F).map(b => String.fromCharCode(b)).join('').trim();
-        if (s.length >= 11) return s;
-      }
+  function parseVinMsgs(msgs) {
+    for (const m of msgs || []) {
+      if (m.partial || !m.d || m.d[0] !== 0x49 || m.d[1] !== 0x02) continue;
+      const rest = m.d.slice(2);
+      const body = (rest.length >= 18 && rest[0] === 0x01) || rest.length > 17 ? rest.slice(1) : rest;
+      const s = body.filter(b => b >= 0x20 && b < 0x7F).map(b => String.fromCharCode(b)).join('').trim();
+      if (s.length >= 11) return s;
     }
     return '';
+  }
+
+  async function readVin(elm) {
+    await selectEngineObd(elm);
+    const rp = await elm.request('0902', { timeout: 6000 });
+    const v1 = parseVinMsgs(rp.msgs);
+    if (v1) return v1;
+    await elm.selectFunctional();
+    const rf = await elm.request('0902', { rx: null, rxFilter: P.isObdRx, timeout: 7000 });
+    return parseVinMsgs(rf.msgs);
   }
 
   async function readMil(elm) {
@@ -324,6 +333,18 @@
     return out;
   }
 
-  Object.assign(P, { findAnyEcu, readEcu, clearEcu, psaBlocked, readObdCodes, clearObd, readVin, readMil, supportedPids, readPid, obdQuery, selectEngineObd, selectTcuObd, parseUds, parseKwp, readDid, scanDids, detectProto, rawNumber, scaleDid, didHex });
+  // C4 B7 1.2 PureTech / EAT6 / BSI hazır UDS 0x22 aday sensör şablonları
+  P.PSA_DID_LIB = [
+    { id: 'pt_oil_p', ecu: 'obd_motor', proto: 'UDS', hex: 'D40A', name: 'Motor yağ basıncı (gerçek)', unit: 'bar', byteStart: 0, byteLen: 2, scale: 0.001, offset: 0, dec: 2, min: 0, max: 6, warnLo: 1.1, note: 'Pin 6/14 · 7E0 UDS aday şablonu' },
+    { id: 'pt_oil_t', ecu: 'obd_motor', proto: 'UDS', hex: 'D40B', name: 'Motor yağ basıncı (hedef)', unit: 'bar', byteStart: 0, byteLen: 2, scale: 0.001, offset: 0, dec: 2, min: 0, max: 6, note: 'Pin 6/14 · 7E0 UDS aday şablonu' },
+    { id: 'pt_oil_lvl', ecu: 'obd_motor', proto: 'UDS', hex: 'D412', name: 'Karter yağ seviyesi', unit: '%', byteStart: 0, byteLen: 1, scale: 1, offset: 0, dec: 0, min: 0, max: 100, warnLo: 25, note: 'Pin 6/14 · 7E0 UDS aday şablonu' },
+    { id: 'eat6_atf', ecu: 'obd_eat6', proto: 'UDS', hex: 'D401', name: 'EAT6 şanzıman yağı sıcaklığı', unit: '°C', byteStart: 0, byteLen: 1, scale: 1, offset: -40, dec: 0, min: 0, max: 135, warnHi: 118, note: 'Pin 6/14 · 7E1 UDS aday şablonu' },
+    { id: 'eat6_sel', ecu: 'obd_eat6', proto: 'UDS', hex: 'D402', name: 'EAT6 vites konum kodu', unit: '', byteStart: 0, byteLen: 2, scale: 1, offset: 0, dec: 0, min: 0, max: 10, note: 'Pin 6/14 · 7E1 UDS aday şablonu' },
+    { id: 'psa_oil_p', ecu: 'motor', proto: 'UDS', hex: 'D40A', name: 'Motor yağ basıncı (PSA 6A8)', unit: 'bar', byteStart: 0, byteLen: 2, scale: 0.001, offset: 0, dec: 2, min: 0, max: 6, warnLo: 1.1, note: 'Pin 3/8 PSA tanı hattı' },
+    { id: 'bsi_soc', ecu: 'bsi', proto: 'UDS', hex: 'D410', name: 'BSI akü şarj durumu (IBS)', unit: '%', byteStart: 0, byteLen: 1, scale: 1, offset: 0, dec: 0, min: 0, max: 100, warnLo: 35, note: 'Pin 3/8 · BSI 752' },
+    { id: 'bsi_btmp', ecu: 'bsi', proto: 'UDS', hex: 'D411', name: 'BSI akü sıcaklığı (IBS)', unit: '°C', byteStart: 0, byteLen: 1, scale: 1, offset: -40, dec: 0, min: -20, max: 80, warnHi: 60, note: 'Pin 3/8 · BSI 752' }
+  ];
+
+  Object.assign(P, { findAnyEcu, readEcu, clearEcu, psaBlocked, readObdCodes, clearObd, readVin, readMil, supportedPids, readPid, obdQuery, selectEngineObd, selectTcuObd, parseUds, parseKwp, readDid, scanDids, detectProto, rawNumber, scaleDid, didHex, parseVinMsgs });
   if (typeof module !== 'undefined' && module.exports) module.exports = P;
 })(typeof window !== 'undefined' ? window : globalThis);

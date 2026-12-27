@@ -16,7 +16,8 @@ const N = window.Native || {
     i.onchange = () => { const f = i.files[0]; if (f) f.text().then(t => window.NativeCb('fileImport', t)); };
     i.click();
   },
-  printHtml(t, html) { const w = window.open(''); if (w) { w.document.write(html); w.document.close(); w.print(); } }
+  printHtml(t, html) { const w = window.open(''); if (w) { w.document.write(html); w.document.close(); w.print(); } },
+  bgStart() {}, bgUpdate() {}, bgStop() {}, requestNotifPermission() {}
 };
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -63,7 +64,7 @@ const S = {
 
 // Ayarlar ve kullanıcı uyarı sınırları
 const SET = Object.assign({
-  autoConn: false, reconn: true, multi: true, watch: true,
+  autoConn: false, reconn: true, multi: true, watch: true, bgDrive: true,
   beep: true, vib: true, tts: false, hudMirror: false, fuelPrice: '', disp: 1199
 }, load('psa_set', {}));
 function saveSet() { save('psa_set', SET); }
@@ -281,7 +282,13 @@ window.NativeCb = (ev, p) => {
   }
   if (ev === 'scan') { try { const d = JSON.parse(p); if (!S.scanList.some(x => x.address === d.address)) S.scanList.push(d); } catch (e) { /* */ } if (S.view === 'baglan') render(); return; }
   if (ev === 'scanDone') { S.scanning = false; if (S.view === 'baglan') render(); return; }
-  if (ev === 'perm') { if (p === 'bt:ok') toast('Bluetooth izni verildi'); else toast('Bluetooth izni verilmedi', 3500); render(); return; }
+  if (ev === 'perm') {
+    if (p === 'bt:ok') toast('Bluetooth izni verildi');
+    else if (p === 'bt:no') toast('Bluetooth izni verilmedi', 3500);
+    else if (p === 'notif:no') toast('Bildirim izni verilmedi (arka plan göstergesi gizli kalabilir)', 3500);
+    render(); return;
+  }
+  if (ev === 'bgStop') { stopLive(); render(); toast('Arka plan izleme durduruldu'); return; }
   if (ev === 'fileImport') { handleImport(p); return; }
   if (ev === 'file') { if (p === 'exported') toast('Dosya kaydedildi'); else if (p.startsWith('error')) toast('Kaydedilemedi: ' + p.slice(6)); }
 };
@@ -544,7 +551,7 @@ async function clearAll() {
   if (!ready() || !S.scan) return;
   await stopLiveWait();
   const withCodes = S.scan.ecus.filter(x => x.dtcs.length);
-  if (!withCodes.length && !(S.scan.obd && S.scan.obd.kayitli.length)) { toast('Silinecek kod yok'); return; }
+  if (!withCodes.length && !(S.scan.obd && (S.scan.obd.kayitli.length || S.scan.obd.bekleyen.length))) { toast('Silinecek kod yok'); return; }
   const crit = withCodes.filter(x => P.ECUS.find(e => e.id === x.id).critical);
   let html = 'Kod bulunan <b>' + withCodes.length + '</b> beynin arıza hafızası ve standart OBD kodları silinecek. Mevcut liste raporlarda saklı.' +
     '<div class="info">OBD kodları silinince donmuş kare ve muayene hazırlık monitörleri de sıfırlanır; monitörler birkaç normal sürüşte tamamlanır. Emisyon ölçümünden hemen önce silme.</div>';
@@ -921,9 +928,15 @@ function liveInit() {
       save('psa_live_tables', L.tables);
       save('psa_presets_v', P.PRESETS_VER || 1);
     }
-    // Yeni sürümde eklenen hazır tabloları mevcut kullanıcının listesine de ekle
+    // Yeni sürümde eklenen hazır tabloları ve yerleşik tablolardaki yeni parametreleri ekle
     if (load('psa_presets_v', 1) < (P.PRESETS_VER || 1)) {
-      defaultTables().forEach(t => { if (!L.tables.some(x => x.id === t.id)) L.tables.push(t); });
+      defaultTables().forEach(t => {
+        const cur = L.tables.find(x => x.id === t.id);
+        if (!cur) L.tables.push(t);
+        else if (cur.builtin && (t.id === 'eat6' || t.id === 'puretech')) {
+          t.keys.forEach(k => { if (!cur.keys.includes(k)) { if (t.id === 'eat6' && k.startsWith('calc:')) cur.keys.unshift(k); else cur.keys.push(k); } });
+        }
+      });
       save('psa_live_tables', L.tables);
       save('psa_presets_v', P.PRESETS_VER);
     }
@@ -1034,15 +1047,21 @@ function defOfBase(key) {
   }
   const c = S.live.custom.find(x => x.key === key);
   if (!c) return null;
-  return Object.assign({
+  const minVal = c.min != null && c.min !== '' && isFinite(+c.min) ? +c.min : 0;
+  const maxVal = c.max != null && c.max !== '' && isFinite(+c.max) ? +c.max : 0;
+  const hi = c.warnHi != null && c.warnHi !== '' && isFinite(+c.warnHi) ? +c.warnHi : null;
+  const lo = c.warnLo != null && c.warnLo !== '' && isFinite(+c.warnLo) ? +c.warnLo : null;
+  return Object.assign({}, c, {
     unit: c.unit || '',
-    min: c.min != null && c.min !== '' ? +c.min : 0,
-    max: c.max != null && c.max !== '' ? +c.max : 0,
+    min: minVal,
+    max: maxVal,
+    wlo: lo,
+    whi: hi,
     isPsa: true,
-    warn: (c.warnHi != null && c.warnHi !== '') || (c.warnLo != null && c.warnLo !== '')
-      ? (v => ((c.warnHi != null && c.warnHi !== '' && v >= +c.warnHi) || (c.warnLo != null && c.warnLo !== '' && v <= +c.warnLo)))
+    warn: (hi != null || lo != null)
+      ? (v => ((hi != null && v >= hi) || (lo != null && v <= lo)))
       : null
-  }, c);
+  });
 }
 
 function fmtVal(v) {
@@ -1155,7 +1174,8 @@ function vCanli() {
     '</div>' +
     '<div class="row" style="margin-top:8px">' +
       '<button type="button" class="btn sm soft sp" onclick="discoverAllPids()">Tümünü Keşfet</button>' +
-      '<button type="button" class="btn sm sp" onclick="addManualSensorModal()">+ Özel Sensör</button>' +
+      '<button type="button" class="btn sm soft sp" onclick="openDidLibModal()">PSA Şablon</button>' +
+      '<button type="button" class="btn sm" onclick="addManualSensorModal()">+ Özel</button>' +
       '<button type="button" class="btn sm" onclick="openHud()">HUD</button>' +
       '<button type="button" class="btn sm" onclick="resetMinMax()">Sıfırla</button>' +
     '</div>';
@@ -1387,12 +1407,36 @@ function editTableModal(tableId) {
   });
 }
 
-/* ---------- Özel PSA / UDS / KWP Sensör & Formül Ekleme ---------- */
+/* ---------- Özel PSA / UDS / KWP Sensör & Formül Ekleme / Düzenleme ---------- */
+function editCustomSensor(idx) {
+  const L = liveInit();
+  const c = L.custom[idx];
+  if (!c) return;
+  addManualSensorModal(Object.assign({}, c, { editKey: c.key }));
+}
+
+async function delCustomSensor(idx) {
+  const L = liveInit();
+  const c = L.custom[idx];
+  if (!c) return;
+  if (!await ask('Özel sensörü sil', '<b>' + esc(c.name) + '</b> silinecek ve tablolardan kaldırılacak.', 'Sil', 'red')) return;
+  L.custom.splice(idx, 1);
+  L.tables.forEach(t => { t.keys = t.keys.filter(k => k !== c.key); });
+  save('psa_custom', L.custom);
+  save('psa_live_tables', L.tables);
+  syncActiveSel();
+  toast('Sensör silindi');
+  render();
+}
+
 function addManualSensorModal(prefill) {
   const L = liveInit();
   const pf = prefill || {};
+  const isEdit = !!pf.editKey;
   const targets = DID_TARGET_IDS.map(id => P.findAnyEcu(id)).filter(Boolean);
   const sample = pf.sampleData || null;
+  const lenSel = +(pf.byteLen || 0);
+  const decSel = pf.dec != null && pf.dec !== '' ? String(pf.dec) : '';
 
   const html =
     '<div class="mute small" style="margin-bottom:8px">PSA veya OBD UDS (0x22) / KWP (0x21) adresini kendi formülünle canlı tablolara ekle. Örnek: <b>mbar → bar</b> için Çarpan <code>0.001</code>, sıcaklık için Ofset <code>-40</code>.</div>' +
@@ -1409,35 +1453,63 @@ function addManualSensorModal(prefill) {
     '</div>' +
     '<div class="row" style="margin-bottom:8px">' +
       '<div class="sp"><label class="small mute">Bayt Başl.</label><input id="csStart" type="number" min="0" max="16" style="width:100%;margin-top:3px" value="' + (pf.byteStart || 0) + '"></div>' +
-      '<div class="sp"><label class="small mute">Bayt Sayısı</label><select id="csLen" style="width:100%;margin-top:3px"><option value="0">Otomatik</option><option value="1">1 bayt</option><option value="2">2 bayt</option><option value="4">4 bayt</option></select></div>' +
+      '<div class="sp"><label class="small mute">Bayt Sayısı</label><select id="csLen" style="width:100%;margin-top:3px">' +
+        [[0, 'Otomatik'], [1, '1 bayt'], [2, '2 bayt'], [3, '3 bayt'], [4, '4 bayt']].map(([v, t]) => '<option value="' + v + '"' + (lenSel === v ? ' selected' : '') + '>' + t + '</option>').join('') +
+      '</select></div>' +
       '<div class="sp"><label class="small mute">Çarpan</label><input id="csScale" style="width:100%;margin-top:3px" value="' + (pf.scale != null ? pf.scale : '1') + '" placeholder="1 / 0.001"></div>' +
       '<div class="sp"><label class="small mute">Ofset</label><input id="csOff" style="width:100%;margin-top:3px" value="' + (pf.offset != null ? pf.offset : '0') + '" placeholder="0 / -40"></div>' +
     '</div>' +
+    '<div class="row" style="margin-bottom:6px">' +
+      '<label class="chk-line sp" style="margin:2px 0"><input type="checkbox" id="csSigned"' + (pf.signed ? ' checked' : '') + '> İşaretli sayı (± negatif)</label>' +
+      '<div style="width:118px"><label class="small mute">Ondalık</label><select id="csDec" style="width:100%;margin-top:3px">' +
+        [['', 'Otomatik'], ['0', '0 basamak'], ['1', '1 basamak'], ['2', '2 basamak'], ['3', '3 basamak']].map(([v, t]) => '<option value="' + v + '"' + (decSel === v ? ' selected' : '') + '>' + t + '</option>').join('') +
+      '</select></div>' +
+    '</div>' +
     '<div class="row" style="margin-bottom:8px">' +
-      '<div class="sp"><label class="small mute">Kadran Maks (ops.)</label><input id="csMax" style="width:100%;margin-top:3px" value="' + (pf.max || '') + '" placeholder="Ör. 6 veya 130"></div>' +
-      '<div class="sp"><label class="small mute">Uyarı Üst ≥ (ops.)</label><input id="csWarnHi" style="width:100%;margin-top:3px" value="' + (pf.warnHi || '') + '" placeholder="Ör. 115"></div>' +
+      '<div class="sp"><label class="small mute">Kadran Min (ops.)</label><input id="csMin" style="width:100%;margin-top:3px" value="' + esc(pf.min != null ? pf.min : '') + '" placeholder="Ör. 0 veya -20"></div>' +
+      '<div class="sp"><label class="small mute">Kadran Maks (ops.)</label><input id="csMax" style="width:100%;margin-top:3px" value="' + esc(pf.max != null ? pf.max : '') + '" placeholder="Ör. 6 veya 130"></div>' +
+    '</div>' +
+    '<div class="row" style="margin-bottom:8px">' +
+      '<div class="sp"><label class="small mute">Uyarı Alt ≤ (ops.)</label><input id="csWarnLo" style="width:100%;margin-top:3px" value="' + esc(pf.warnLo != null ? pf.warnLo : '') + '" placeholder="Ör. 1.1"></div>' +
+      '<div class="sp"><label class="small mute">Uyarı Üst ≥ (ops.)</label><input id="csWarnHi" style="width:100%;margin-top:3px" value="' + esc(pf.warnHi != null ? pf.warnHi : '') + '" placeholder="Ör. 115"></div>' +
     '</div>' +
     (sample ? '<div class="info mono small" id="csPrev"></div>' : '');
 
-  const p = modal('Özel Sensör / Formül', html, [{ t: 'Vazgeç', v: false }, { t: 'Kaydet & Ekle', v: true, cls: 'pri' }]);
+  const btns = [{ t: 'Vazgeç', v: false }];
+  if (isEdit) btns.push({ t: 'Sensörü Sil', v: 'del', cls: 'red' });
+  btns.push({ t: isEdit ? 'Güncelle' : 'Kaydet & Ekle', v: true, cls: 'pri' });
+  const p = modal(isEdit ? 'Özel Sensörü Düzenle' : 'Özel Sensör / Formül', html, btns);
 
   function updatePrev() {
     if (!sample) return;
     const prev = $('#csPrev'); if (!prev) return;
+    const decRaw = $('#csDec').value;
     const v = P.scaleDid(sample, {
       byteStart: +$('#csStart').value || 0,
       byteLen: +$('#csLen').value || 0,
+      signed: $('#csSigned').checked,
       scale: $('#csScale').value,
-      offset: $('#csOff').value
+      offset: $('#csOff').value,
+      dec: decRaw === '' ? undefined : +decRaw
     });
     prev.textContent = 'Ham: ' + P.toHex(sample) + '  →  Hesaplanan: ' + fmtVal(v) + ' ' + ($('#csUnit').value || '');
   }
   if (sample) {
-    ['csStart', 'csLen', 'csScale', 'csOff', 'csUnit'].forEach(id => { const e = $('#' + id); if (e) e.addEventListener('input', updatePrev); });
+    ['csStart', 'csLen', 'csScale', 'csOff', 'csUnit', 'csSigned', 'csDec'].forEach(id => {
+      const e = $('#' + id);
+      if (e) e.addEventListener(e.type === 'checkbox' || e.tagName === 'SELECT' ? 'change' : 'input', updatePrev);
+    });
     updatePrev();
   }
 
   p.then(ok => {
+    if (ok === 'del' && isEdit) {
+      L.custom = L.custom.filter(c => c.key !== pf.editKey);
+      L.tables.forEach(t => { t.keys = t.keys.filter(k => k !== pf.editKey); });
+      save('psa_custom', L.custom); save('psa_live_tables', L.tables);
+      syncActiveSel(); toast('Sensör silindi'); render();
+      return;
+    }
     if (!ok) return;
     const ecu = $('#csEcu').value;
     const proto = $('#csProto').value;
@@ -1448,24 +1520,33 @@ function addManualSensorModal(prefill) {
     const key = 'psa:' + ecu + ':' + proto + ':' + normHex;
     const ecuObj = P.findAnyEcu(ecu);
     const name = ($('#csName').value || '').trim() || ((ecuObj ? ecuObj.name : ecu) + ' ' + normHex);
+    const decRaw = $('#csDec').value;
     const entry = {
       key, ecu, did, proto, hex: normHex, name,
       unit: ($('#csUnit').value || '').trim(),
       byteStart: +$('#csStart').value || 0,
       byteLen: +$('#csLen').value || 0,
+      signed: !!$('#csSigned').checked,
       scale: $('#csScale').value.trim() || '1',
       offset: $('#csOff').value.trim() || '0',
+      min: $('#csMin').value.trim(),
       max: $('#csMax').value.trim(),
+      warnLo: $('#csWarnLo').value.trim(),
       warnHi: $('#csWarnHi').value.trim()
     };
-    L.custom = L.custom.filter(c => c.key !== key).concat([entry]);
-    // Aktif tabloya otomatik ekle (özel tablo açıksa)
+    if (decRaw !== '') entry.dec = +decRaw;
+    if (isEdit && pf.editKey !== key) {
+      L.custom = L.custom.filter(c => c.key !== pf.editKey && c.key !== key).concat([entry]);
+      L.tables.forEach(t => { t.keys = t.keys.map(k => (k === pf.editKey ? key : k)); });
+    } else {
+      L.custom = L.custom.filter(c => c.key !== key).concat([entry]);
+    }
     const tbl = L.tables.find(t => t.id === L.activeTable);
     if (tbl && !tbl.keys.includes(key)) tbl.keys.push(key);
     save('psa_custom', L.custom);
     save('psa_live_tables', L.tables);
     syncActiveSel();
-    toast('"' + name + '" eklendi');
+    toast('"' + name + '" ' + (isEdit ? 'güncellendi' : 'eklendi'));
     render();
   });
 }
@@ -1534,6 +1615,27 @@ function setVal(d, v, raw) {
 function resetMinMax() { S.live.mm = {}; S.live.hist = {}; render(); toast('Min/maks ve grafikler sıfırlandı', 1600); }
 
 /* Bir okuma turunda neler okunacak: seçili tablo + hesaplanan değerlerin kaynakları + yolculuk + kara kutu + HUD + arka plan izleme */
+let bgNotifLast = 0;
+function bgNotifSync(force) {
+  if (!SET.bgDrive || !S.live.on) return;
+  const now = Date.now();
+  if (!force && now - bgNotifLast < 2500) return;
+  bgNotifLast = now;
+  const v = S.live.vals || {};
+  const tParts = [];
+  if (v['obd:05'] != null) tParts.push('Su ' + plain(v['obd:05']) + ' °C');
+  if (v['obd:5C'] != null) tParts.push('Yağ ' + plain(v['obd:5C']) + ' °C');
+  const title = tParts.length ? tParts.join(' · ') : 'C4 B7 Canlı İzleme';
+  const sParts = [];
+  const volt = v['obd:42'] != null ? v['obd:42'] : v['elm:rv'];
+  if (volt != null) sParts.push('Akü ' + plain(volt) + ' V');
+  if (v['calc:gear'] && v['obd:0D'] >= 3) sParts.push(v['calc:gear']);
+  if (S.live.trip && S.live.trip.on) sParts.push('Yol ' + nf(S.live.trip.dist, 1) + ' km');
+  if (S.live.bb && S.live.bb.on) sParts.push('Kara kutu');
+  const text = sParts.length ? sParts.join(' · ') : (S.devName || 'Bağlı');
+  try { if (force) N.bgStart(title, text); else N.bgUpdate(title, text); } catch (e) { /* */ }
+}
+
 function livePlan(round) {
   const L = S.live, sup = L.sup;
   const isObd = d => d && !d.isPsa && !d.tcu && !d.calc && !d.elm && d.pid && (!sup || sup.has(parseInt(d.pid, 16)));
@@ -1548,10 +1650,18 @@ function livePlan(round) {
   if (L.bb && L.bb.on) BB_KEYS.forEach(addKey);
   if (SET.watch && round % 3 === 0) ['obd:05', 'obd:5C', 'obd:42'].forEach(addKey);
   const rvWanted = defs.some(d => d.elm) || (S.hud && S.hudKeys.includes('elm:rv'));
+  const rvNow = rvWanted && round % 2 === 0;
   const obd = Array.from(want.values());
   const tcu = defs.filter(d => d.tcu);
   const psa = defs.filter(d => d.isPsa);
-  return { obd, tcu, psa, calc, rv: rvWanted && round % 2 === 0, any: obd.length + tcu.length + psa.length + calc.length > 0 || rvWanted };
+  const anyObd = defs.some(isObd) || !!(L.trip && L.trip.on) || !!(L.bb && L.bb.on) || !!SET.watch ||
+    (S.hud && S.hudKeys.some(k => isObd(defOf(k))));
+  const anyCalc = calc.some(d => !sup || !!d.deps(sup));
+  return {
+    obd, tcu, psa, calc, rv: rvNow,
+    work: obd.length + tcu.length + psa.length > 0 || rvNow,
+    any: anyObd || tcu.length + psa.length > 0 || anyCalc || rvWanted
+  };
 }
 
 async function startLive() {
@@ -1563,6 +1673,7 @@ async function startLive() {
   audioUnlock();
   Object.keys(ALM.st).forEach(k => { ALM.st[k] = false; }); // süren bir uyarı yeniden başlatınca tekrar duyulsun
   L.on = true; N.keepScreenOn(true);
+  bgNotifSync(true);
   const my = ++L.loop;
   let done;
   L.doneP = new Promise(r => { done = r; });
@@ -1580,7 +1691,12 @@ async function startLive() {
     while (alive()) {
       syncActiveSel();
       const plan = livePlan(round);
-      if (!plan.any) break;
+      if (!plan.any) { toast('Seçili tabloda okunabilir desteklenen veri yok'); break; }
+      if (!plan.work) {
+        await new Promise(r => setTimeout(r, 220));
+        round++;
+        continue;
+      }
       let got = 0;
       if (plan.obd.length) {
         await P.selectEngineObd(S.elm);
@@ -1616,13 +1732,19 @@ async function startLive() {
       if (L.trip && L.trip.on && round > 0) { P.tripStep(L.trip, L.vals, dt, cfg); tripUi(); }
       if (L.bb && L.bb.on) await bbStep();
       if (L.rec && got) recRow();
+      if (got) bgNotifSync(false);
       const re = $('#liveRate'); if (re) re.textContent = rateTxt();
       fails = got ? 0 : fails + 1;
       if (fails >= 3) { toast('Değerler okunamıyor. Bağlantıyı ve kontağı kontrol et.', 4000); break; }
       round++;
     }
   } catch (e) { addLog('!', 'Canlı veri: ' + e.message); }
-  if (L.loop === my) { L.on = false; S.busy = false; if (!S.hud) N.keepScreenOn(false); if (S.view === 'canli') render(); }
+  if (L.loop === my) {
+    L.on = false; S.busy = false;
+    try { N.bgStop(); } catch (e) { /* */ }
+    if (!S.hud) N.keepScreenOn(false);
+    if (S.view === 'canli') render();
+  }
   done();
 }
 
@@ -1631,6 +1753,7 @@ function stopLive() {
   if (!L.on) return;
   L.on = false; L.loop++;
   S.busy = false;
+  try { N.bgStop(); } catch (e) { /* */ }
   if (!S.hud) N.keepScreenOn(false);
 }
 
@@ -1695,6 +1818,19 @@ function vDidCard() {
     if (curTarget && !curTarget.obdCan) h += '<div class="warn" style="margin-top:8px">Bu beyin adresi (' + curTarget.tx + '/' + curTarget.rx + ') PSA pin 3/8 ara kablosu gerektirir. Kablo yoksa üstten <b>OBD 7E0 / 7E1</b> seçebilirsin.</div>';
     if (sc.range === 'ozel') h += '<div class="row" style="margin-top:8px"><input id="dS" class="grow mono" placeholder="Başlangıç (ör. D400)" value="' + esc(sc.s || '') + '" autocapitalize="characters"><input id="dE" class="grow mono" placeholder="Bitiş (ör. D4FF)" value="' + esc(sc.e || '') + '" autocapitalize="characters"></div>';
     h += '<button type="button" class="btn soft big" style="margin-top:10px" onclick="didScan()">DID Taramasını Başlat</button>';
+  }
+  h += '<button type="button" class="btn big" style="margin-top:8px" onclick="openDidLibModal()">Hazır C4 B7 Sensör Şablonları</button>';
+
+  if (S.live.custom.length) {
+    h += '<div class="grp-t">Kayıtlı Özel Sensörler (' + S.live.custom.length + ')</div><div class="list">';
+    S.live.custom.forEach((c, idx) => {
+      const eo = P.findAnyEcu(c.ecu);
+      h += '<div class="item"><div class="sp"><div><b>' + esc(c.name) + '</b> <span class="pill acc mono">' + esc(c.hex) + '</span></div>' +
+        '<div class="mute small">' + esc(eo ? eo.name : c.ecu) + ' · ' + esc(c.proto) + ' · ×' + esc(c.scale || '1') + (c.offset && c.offset !== '0' ? ' +' + esc(c.offset) : '') + (c.signed ? ' · işaretli' : '') + (c.unit ? ' (' + esc(c.unit) + ')' : '') + '</div></div>' +
+        '<button type="button" class="btn xs soft" onclick="editCustomSensor(' + idx + ')">Düzenle</button>' +
+        '<button type="button" class="btn xs red" onclick="delCustomSensor(' + idx + ')">Sil</button></div>';
+    });
+    h += '</div>';
   }
 
   const res = sc.result;
@@ -1796,6 +1932,91 @@ function didAdd(i) {
   });
 }
 
+function openDidLibModal() {
+  const L = liveInit();
+  const lib = P.PSA_DID_LIB || [];
+  if (!lib.length) { toast('Şablon kütüphanesi boş'); return; }
+  const html = '<div class="mute small" style="margin-bottom:8px">Citroën C4 B7 (1.2 PureTech · EAT6) için aday UDS 0x22 şablonları. Araçta test edip cevap verenleri doğrudan canlı tablolara ekleyebilirsin.</div>' +
+    '<div class="list" id="didLibList">' +
+    lib.map((t, i) => {
+      const eo = P.findAnyEcu(t.ecu);
+      const key = 'psa:' + t.ecu + ':' + t.proto + ':' + t.hex;
+      const added = L.custom.some(c => c.key === key);
+      return '<label class="item" style="cursor:pointer"><input type="checkbox" class="dlChk" data-idx="' + i + '"' + (eo && eo.obdCan ? ' checked' : '') + ' style="width:18px;height:18px;accent-color:var(--acc);flex-shrink:0">' +
+        '<div class="sp"><div><b>' + esc(t.name) + '</b>' + (added ? ' <span class="pill ok">ekli</span>' : '') + '</div>' +
+        '<div class="mute small"><span class="mono">' + esc(t.hex) + '</span> · ' + esc(eo ? eo.name : t.ecu) + (t.unit ? ' (' + esc(t.unit) + ')' : '') + ' · ' + esc(t.note || '') + '</div></div>' +
+        '<button type="button" class="btn xs" onclick="event.preventDefault();event.stopPropagation();closeModal(false);addManualSensorModal(P.PSA_DID_LIB[' + i + '])">Aç</button></label>';
+    }).join('') +
+    '</div>' +
+    '<div id="dlProg" class="mute small" style="margin-top:8px"></div>';
+
+  modal('Hazır C4 B7 Sensör Şablonları', html, [
+    { t: 'Kapat', v: false },
+    { t: 'Seçilileri Dene & Ekle', v: 'probe', cls: 'pri' }
+  ]).then(act => {
+    if (act === 'probe') return;
+  });
+
+  const btns = document.querySelectorAll('#mBtns button');
+  const probeBtn = btns[btns.length - 1];
+  if (probeBtn) {
+    probeBtn.onclick = async () => {
+      if (!ready()) return;
+      const chks = Array.from(document.querySelectorAll('#didLibList .dlChk:checked'));
+      if (!chks.length) { toast('En az bir şablon seç'); return; }
+      probeBtn.disabled = true;
+      await stopLiveWait();
+      S.busy = true;
+      const prog = $('#dlProg');
+      let found = 0;
+      const sessOpened = {};
+      try {
+        for (let idx = 0; idx < chks.length; idx++) {
+          const t = lib[+chks[idx].dataset.idx];
+          if (!t) continue;
+          const ecu = P.findAnyEcu(t.ecu);
+          if (!ecu) continue;
+          if (prog) prog.textContent = (idx + 1) + '/' + chks.length + ' deneniyor: ' + t.name + '…';
+          const did = parseInt(t.hex, 16);
+          let r = await P.readDid(S.elm, ecu, did, t.proto);
+          if (!r.ok && (r.nrc === 0x7F || r.nrc === 0x22 || r.nrc === 0x33) && !sessOpened[t.ecu]) {
+            const se = await S.elm.diag(t.proto === 'KWP' ? '10C0' : '1003');
+            if (se.pos) { sessOpened[t.ecu] = true; r = await P.readDid(S.elm, ecu, did, t.proto); }
+          }
+          if (r.ok) {
+            const key = 'psa:' + t.ecu + ':' + t.proto + ':' + P.didHex(did, t.proto);
+            const val = P.scaleDid(r.data, t);
+            const entry = {
+              key, ecu: t.ecu, did, proto: t.proto, hex: P.didHex(did, t.proto),
+              name: t.name, unit: t.unit || '', byteStart: t.byteStart || 0, byteLen: t.byteLen || 0,
+              signed: !!t.signed, scale: String(t.scale != null ? t.scale : 1), offset: String(t.offset != null ? t.offset : 0),
+              min: t.min != null ? String(t.min) : '', max: t.max != null ? String(t.max) : '',
+              warnLo: t.warnLo != null ? String(t.warnLo) : '', warnHi: t.warnHi != null ? String(t.warnHi) : ''
+            };
+            if (t.dec != null) entry.dec = t.dec;
+            L.custom = L.custom.filter(c => c.key !== key).concat([entry]);
+            const tbl = L.tables.find(x => x.id === L.activeTable);
+            if (tbl && !tbl.keys.includes(key)) tbl.keys.push(key);
+            addLog('#', 'Şablon bulundu: ' + t.name + ' (' + t.hex + ') = ' + val + ' ' + (t.unit || ''));
+            found++;
+          }
+        }
+        save('psa_custom', L.custom);
+        save('psa_live_tables', L.tables);
+        syncActiveSel();
+        if (prog) prog.textContent = found ? (found + ' şablon cevap verdi ve eklendi.') : 'Hiçbir seçili şablon cevap vermedi (pin 3/8 gerekebilir).';
+        toast(found ? found + ' özel sensör eklendi!' : 'Cevap veren şablon bulunamadı', 3500);
+      } catch (e) {
+        addLog('!', 'Şablon deneme: ' + e.message);
+        if (prog) prog.textContent = 'Hata: ' + e.message;
+      }
+      S.busy = false;
+      probeBtn.disabled = false;
+      render();
+    };
+  }
+}
+
 function didShare() {
   const res = S.live.scan.result;
   if (!res) return;
@@ -1805,7 +2026,8 @@ function didShare() {
 }
 
 /* ---------- Terminal / Ham Log ---------- */
-const BLOCK = /^(27|2E|2F|31|34|35|36|37|3B|3D|11|28|85)/;
+const BLOCK = /^(04|14|27|2E|2F|30|31|34|35|36|37|3B|3D|11|28|85)/;
+const AT_BLOCK = /^AT(PP|SD)/;
 const QUICK_CMDS = [
   { c: 'ATRV', t: 'Akü Volt' },
   { c: 'ATI', t: 'ELM Sürüm' },
@@ -1851,7 +2073,11 @@ async function sendCmd() {
   if (!c) return;
   if (!S.conn || !S.elm) { toast('Önce adaptöre bağlan'); return; }
   if (S.busy) { toast('Bir işlem sürüyor'); return; }
-  if (!c.startsWith('AT') && BLOCK.test(c)) { toast('Bu komut engelli (beyne yazma / programlama riski)', 4000); return; }
+  if (c.startsWith('AT') && AT_BLOCK.test(c)) { toast('Bu AT komutu engelli (adaptör EEPROM koruma)', 4000); return; }
+  if (!c.startsWith('AT') && BLOCK.test(c)) {
+    toast(/^(04|14)/.test(c) ? 'Kod silme için Arızalar sekmesindeki onaylı düğmeyi kullan' : 'Bu komut engelli (beyne yazma / programlama riski)', 4000);
+    return;
+  }
   if (c.startsWith('AT') && /^AT(SH|CRA|FC|ST|SP|H|E|S|Z|D|WS)/.test(c)) { S.elm.tx = S.elm.rx = null; S.elm.stCur = null; S.elm.fcMode = S.elm.fcHdr = null; }
   el.value = '';
   if (/^[0-9A-Z]{2,24}$/.test(c)) {

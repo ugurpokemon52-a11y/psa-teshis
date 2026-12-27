@@ -383,9 +383,109 @@ function vTestler() {
   let h = '<div class="card hero"><div class="card-head"><h2>Testler & Analiz</h2><span class="pill acc">Pin 6/14 · kablosuz</span></div>' +
     '<div class="mute small">Hepsi standart OBD hattı üzerinden çalışır, PSA ara kablosu gerekmez. Sadece okuma yapılır.</div>' +
     '<div class="chips" style="margin-top:10px">' +
-    [['t_saglik', 'Sağlık'], ['t_aku', 'Akü'], ['t_perf', 'Performans'], ['t_hazir', 'Muayene'], ['t_m06', 'Tekleme'], ['t_info', 'Araç Bilgisi'], ['t_sozluk', 'Kod Sözlüğü']]
+    [['t_saglik', 'Sağlık'], ['t_termostat', 'Termostat'], ['t_aku', 'Akü'], ['t_perf', 'Performans'], ['t_hazir', 'Muayene'], ['t_m06', 'Tekleme'], ['t_info', 'Araç Bilgisi'], ['t_sozluk', 'Kod Sözlüğü']]
       .map(x => '<button type="button" class="chip" onclick="jump(\'' + x[0] + '\')">' + x[1] + '</button>').join('') + '</div></div>';
-  return h + healthCardHtml() + batteryCardHtml() + perfCardHtml() + readyCardHtml() + m06CardHtml() + infoCardHtml() + dictCardHtml();
+  return h + healthCardHtml() + warmupCardHtml() + batteryCardHtml() + perfCardHtml() + readyCardHtml() + m06CardHtml() + infoCardHtml() + dictCardHtml();
+}
+
+/* --- Termostat & ısınma eğrisi testi --- */
+function warmupCardHtml() {
+  const W = S.t.wu;
+  let h = '<div class="card" id="t_termostat"><div class="card-head"><h2>Termostat & Isınma Eğrisi</h2><span class="pill acc">P0128 / P0597</span></div>' +
+    '<div class="mute small">Gösterge panelinde hararet saati olmayan C4 B7 için soğutma suyu (PID 05) ve yağ sıcaklığını (PID 5C) izleyip ısınma hızını ve termostat açılma noktasını kontrol eder.</div>';
+  if (W && W.running) {
+    h += '<div class="perf-box" style="padding:10px"><div class="row" style="justify-content:space-around">' +
+      '<div><div class="mute small">Su</div><div class="perf-spd" style="font-size:38px" id="wuEct">' + (W.ect == null ? '–' : W.ect) + '<small>°C</small></div></div>' +
+      '<div><div class="mute small">Yağ</div><div class="perf-spd" style="font-size:38px;color:var(--sec)" id="wuEot">' + (W.eot == null ? '–' : W.eot) + '<small>°C</small></div></div></div>' +
+      '<div class="perf-st" id="wuTxt">' + esc(W.msg || 'Ölçülüyor…') + '</div></div>' +
+      '<div id="wuChart">' + chartSvg((W.trace || []).map(x => x[1]), false) + '</div>' +
+      '<div class="row" style="margin-top:8px"><button type="button" class="btn pri sp" onclick="S.t.wu.finish=true">Bitir & Değerlendir</button>' +
+      '<button type="button" class="btn red" onclick="S.t.wu.cancel=true">İptal</button></div>';
+  } else {
+    h += '<button type="button" class="btn soft big" style="margin-top:10px" onclick="wuStart()"' + (S.busy && !S.live.on ? ' disabled' : '') + '>Isınma Takibini Başlat</button>';
+  }
+  if (W && W.result) h += warmupResultHtml(W.result, true);
+  return h + '</div>';
+}
+function warmupResultHtml(r, btns) {
+  let h = '<div class="finding ' + r.lvl + '" style="margin-top:10px"><div class="f-t">' + lvlPill(r.lvl) + ' <b>' + esc(r.title) + '</b>' + (r.demo ? ' <span class="pill acc">DEMO</span>' : '') + '</div>' +
+    '<div class="f-d">' + esc(r.text) + '</div>' +
+    (r.startTemp != null ? '<div class="mute small" style="margin-top:5px">Başlangıç ' + nf(r.startTemp, 1) + ' °C · Son ' + nf(r.endTemp, 1) + ' °C · Maks ' + nf(r.maxTemp, 1) + ' °C · Süre ' + durTxt(r.durationSec) + '</div>' : '') + '</div>';
+  if (r.trace && r.trace.length > 2) h += chartSvg(r.trace.map(x => x[1]), false);
+  if (btns) h += '<div class="row" style="margin-top:8px"><button type="button" class="btn sm soft" onclick="N.shareText(testText(S.t.wu.result))">Paylaş</button><button type="button" class="btn sm" onclick="printWarmup(S.t.wu.result)">PDF / Yazdır</button></div>';
+  return h;
+}
+function wuUi() {
+  const W = S.t.wu;
+  if (!W) return;
+  const e1 = $('#wuEct'), e2 = $('#wuEot'), t = $('#wuTxt');
+  if (e1) e1.innerHTML = (W.ect == null ? '–' : W.ect) + '<small>°C</small>';
+  if (e2) e2.innerHTML = (W.eot == null ? '–' : W.eot) + '<small>°C</small>';
+  if (t) t.textContent = W.msg || '';
+  chartUpdate($('#wuChart'), (W.trace || []).map(x => x[1]), false);
+}
+async function wuStart() {
+  if (!ready()) return;
+  await stopLiveWait();
+  const W = S.t.wu = { running: true, finish: false, cancel: false, trace: [], ect: null, eot: null, msg: 'Başlatılıyor…', result: null };
+  S.busy = true; N.keepScreenOn(true); render();
+  try {
+    const L = liveInit();
+    if (!L.sup) L.sup = await P.supportedPids(S.elm);
+    if (!L.sup.has(0x05)) {
+      S.t.wu = null; S.busy = false; N.keepScreenOn(false); render();
+      toast('Araç soğutma suyu sıcaklığını (PID 05) desteklemiyor');
+      return;
+    }
+    await P.selectEngineObd(S.elm);
+    const rpmDef = defOf('obd:0C'), ectDef = defOf('obd:05'), eotDef = L.sup.has(0x5C) ? defOf('obd:5C') : null;
+    const rpm0 = await P.readPid(S.elm, rpmDef);
+    if (!(rpm0 > 400)) {
+      S.t.wu = null; S.busy = false; N.keepScreenOn(false); render();
+      modal('Motor çalışmıyor', 'Isınma eğrisi testi için motoru çalıştır (soğuk marştan itibaren ölçmek en doğru sonucu verir).');
+      return;
+    }
+    if (S.demo && S.sim && S.sim.startWarmup) S.sim.startWarmup();
+    const t0 = Date.now();
+    let warmSince = null;
+    const defs = [ectDef, rpmDef].concat(eotDef ? [eotDef] : []);
+    while (!W.cancel && !W.finish && S.conn) {
+      const vals = await P.readPidsFast(S.elm, defs, { multi: SET.multi, stop: () => W.cancel || W.finish });
+      const el = (Date.now() - t0) / 1000;
+      const ect = vals['obd:05'], eot = vals['obd:5C'], rpm = vals['obd:0C'];
+      if (typeof ect === 'number') {
+        W.ect = ect; W.eot = typeof eot === 'number' ? eot : null;
+        W.trace.push([Math.round(el * 10) / 10, ect, W.eot, typeof rpm === 'number' ? rpm : null]);
+        if (W.trace[0][1] <= 65 && ect >= 90) {
+          if (warmSince == null) warmSince = el;
+          else if (el - warmSince >= 35) break;
+        } else warmSince = null;
+      }
+      W.msg = durTxt(el) + ' · ' + W.trace.length + ' ölçüm' + (typeof rpm === 'number' ? ' · ' + rpm + ' dev/dk' : '');
+      wuUi();
+      if (el >= 900) break;
+      await sleep(1800);
+    }
+    if (S.demo && S.sim && S.sim.stopWarmup) S.sim.stopWarmup();
+    if (!W.cancel && W.trace.length >= 3) {
+      const res = Object.assign({ type: 'termostat', date: Date.now(), demo: S.demo, trace: W.trace.slice(0, 450) }, P.analyzeWarmup(W.trace));
+      W.result = res;
+      addTest(res);
+      toast(res.title, 4000);
+    } else if (!W.cancel) toast('Yeterli ölçüm alınamadı');
+  } catch (e) {
+    if (S.demo && S.sim && S.sim.stopWarmup) S.sim.stopWarmup();
+    addLog('!', 'Termostat testi: ' + e.message);
+    toast('Test hatası: ' + e.message);
+  }
+  W.running = false; S.busy = false; N.keepScreenOn(false); render();
+}
+function printWarmup(r) {
+  printDoc('Termostat & Isınma Eğrisi Raporu', '<p>' + esc(new Date(r.date).toLocaleString('tr-TR')) + (r.demo ? ' · DEMO' : '') + '</p>' +
+    '<table>' + tr2('Sonuç', '<b>' + esc(r.title) + '</b>') + tr2('Açıklama', esc(r.text)) +
+    (r.startTemp != null ? tr2('Başlangıç / Son / Maks', esc(nf(r.startTemp, 1) + ' °C / ' + nf(r.endTemp, 1) + ' °C / ' + nf(r.maxTemp, 1) + ' °C')) : '') +
+    (r.ratePerMin != null ? tr2('Isınma hızı', esc(nf(r.ratePerMin, 1) + ' °C/dk')) : '') +
+    (r.openTemp != null ? tr2('Termostat dengelenme', esc('~' + nf(r.openTemp, 1) + ' °C')) : '') + '</table>');
 }
 
 /* --- Motor sağlık analizi --- */
@@ -805,6 +905,10 @@ function setOpt(k, v) {
   if (k === 'vib' && v) { try { N.vibrate('200'); } catch (e) { /* */ } }
   if (k === 'tts' && v) { try { N.speak('Sesli uyarılar açık'); } catch (e) { /* */ } }
   if (k === 'multi' && S.elm) S.elm.multiOk = v ? undefined : false;
+  if (k === 'bgDrive') {
+    if (v) { try { N.requestNotifPermission(); } catch (e) { /* */ } if (S.live.on) bgNotifSync(true); }
+    else { try { N.bgStop(); } catch (e) { /* */ } }
+  }
 }
 function resetThr() { Object.keys(THR).forEach(k => delete THR[k]); save('psa_thr', THR); toast('Uyarı sınırları varsayılana döndü'); render(); }
 function vAyarlar() {
@@ -816,7 +920,8 @@ function vAyarlar() {
     swRow('reconn', 'Bağlantı koparsa tekrar dene', '3 kez dener; canlı veri açıksa kaldığı yerden devam eder') + '</div>';
   h += '<div class="card"><h2>Canlı Veri</h2>' +
     swRow('multi', 'Hızlı okuma (tek istekte 6 PID)', 'Desteklemeyen araçta kendiliğinden kapanır') +
-    swRow('watch', 'Kritik değerleri arka planda izle', 'Hararet, yağ sıcaklığı ve akü tabloda olmasa da izlenir, sınırı aşınca uyarır') + '</div>';
+    swRow('watch', 'Kritik değerleri arka planda izle', 'Hararet, yağ sıcaklığı ve akü tabloda olmasa da izlenir, sınırı aşınca uyarır') +
+    swRow('bgDrive', 'Arka planda sürüş servisi', 'Navigasyon açıkken canlı veri, yolculuk ve kara kutu durmaz; bildirimde su/yağ gösterilir') + '</div>';
   h += '<div class="card"><h2>Uyarılar</h2>' + swRow('beep', 'Sesli uyarı (bip)', '') + swRow('vib', 'Titreşim', '') +
     swRow('tts', 'Konuşarak uyar (Türkçe)', 'Ör. "Dikkat. Soğutma suyu 106 derece". Telefonun metin okuma motorunu kullanır') +
     '<div class="row" style="margin-top:8px"><button type="button" class="btn sm soft" onclick="testAlarm()">Uyarıyı Dene</button><span class="sp"></span>' +
@@ -937,9 +1042,10 @@ async function oilDel(i) {
   S.oil.splice(i, 1); save('psa_oil', S.oil); render();
 }
 
-const TEST_T = { saglik: 'Motor Sağlık Analizi', aku: 'Akü & Şarj Testi', perf: 'Performans', yolculuk: 'Yolculuk', olay: 'Kara Kutu Olayı' };
+const TEST_T = { saglik: 'Motor Sağlık Analizi', termostat: 'Termostat & Isınma Testi', aku: 'Akü & Şarj Testi', perf: 'Performans', yolculuk: 'Yolculuk', olay: 'Kara Kutu Olayı' };
 function testLine(t) {
   if (t.type === 'saglik') return (t.counts.bad || 0) + ' sorun, ' + (t.counts.warn || 0) + ' dikkat, ' + (t.counts.ok || 0) + ' iyi';
+  if (t.type === 'termostat') return t.title + (t.maxTemp != null ? ' · maks ' + nf(t.maxTemp, 1) + ' °C' : '');
   if (t.type === 'aku') return [t.rest ? 'durgun ' + nf(t.rest.v, 2) + ' V' : '', t.crank && t.crank.min != null ? 'marş ' + nf(t.crank.min, 2) + ' V' : '', t.charge ? 'şarj ' + nf(t.charge.v, 2) + ' V' : '', t.load ? 'yükte ' + nf(t.load.v, 2) + ' V' : ''].filter(Boolean).join(' · ') || 'sonuç yok';
   if (t.type === 'perf') return t.name + ': ' + nf(t.time, 2) + ' sn' + (t.dist ? ' · ' + t.dist + ' m' : '');
   if (t.type === 'yolculuk') return nf(t.dist, 1) + ' km · ' + durTxt(t.time) + (t.l100 != null ? ' · ' + nf(t.l100, 1) + ' L/100' : '') + (t.cost != null ? ' · ' + nf(t.cost, 2) + ' TL' : '');
@@ -949,6 +1055,7 @@ function testLine(t) {
 function testText(t) {
   const head = (TEST_T[t.type] || t.type) + (t.demo ? ' (DEMO)' : '') + ' — ' + new Date(t.date).toLocaleString('tr-TR');
   if (t.type === 'saglik') return healthText(t);
+  if (t.type === 'termostat') return head + '\n' + t.title + '\n' + t.text + (t.startTemp != null ? '\nBaşlangıç ' + nf(t.startTemp, 1) + ' °C · Son ' + nf(t.endTemp, 1) + ' °C · Maks ' + nf(t.maxTemp, 1) + ' °C · Süre ' + durTxt(t.durationSec) : '');
   if (t.type === 'aku') {
     const L = [head];
     [['Durgun', t.rest], ['Marş', t.crank], ['Şarj', t.charge], ['Yükte', t.load]].forEach(([n, r]) => { if (r) L.push(n + ': ' + (r.v != null ? nf(r.v, 2) + ' V' : r.min != null ? 'en düşük ' + nf(r.min, 2) + ' V' : '–') + ' — ' + r.title); });
@@ -985,6 +1092,7 @@ function testOpen(i) {
   if (!t) return;
   let html = '<div class="mute small" style="margin-bottom:8px">' + new Date(t.date).toLocaleString('tr-TR') + (t.demo ? ' · DEMO' : '') + '</div>';
   if (t.type === 'saglik') html += healthResultHtml(t, false);
+  else if (t.type === 'termostat') html += warmupResultHtml(t, false);
   else if (t.type === 'olay') {
     html += '<div class="info"><b>' + esc(t.trigger) + '</b>' + (t.codes && t.codes.length ? ' · ' + esc(t.codes.join(', ')) : '') + '<br>Tetik anı kaydın ' + nf(t.trigAt, 1) + ' sn noktasında (kesikli kırmızı çizgi); öncesi ve 10 sn sonrası kayıtlı.</div>';
     t.keys.forEach((k, j) => {

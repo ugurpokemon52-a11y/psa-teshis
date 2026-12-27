@@ -40,6 +40,8 @@
       this.psaBlocked = !!opt.psaBlocked;     // PSA tanı hattı pin 3/8'de: üretici adresleri cevap vermez
       this.drive = !!opt.drive;
       this.obdDtc = !!opt.obdDtc;
+      this.tcuPending = opt.tcuPending || null;
+      this.warmupAt = 0;
       this.multi = opt.multi !== false;       // tek istekte çoklu PID desteği
       this.engine = 'run';
       this.hold = null;                       // demo sağlık analizi: 'idle' rölantide, 'rev' 2500 devirde sabit
@@ -55,9 +57,11 @@
       setTimeout(() => this.onData(out + '\r\r>'), this.delay + Math.random() * this.delay);
     }
 
-    // Demo akü testi için: motoru durdur / marşa bas
+    // Demo akü ve termostat testi için yardımcılar
     engineOff() { this.engine = 'off'; }
     crank() { this.crankAt = Date.now(); this.engine = 'run'; this.t0 = Date.now(); }
+    startWarmup() { this.warmupAt = Date.now(); this.engine = 'run'; }
+    stopWarmup() { this.warmupAt = 0; }
 
     handle(c) {
       const echo = this.echo ? c + '\r' : '';
@@ -128,6 +132,7 @@
       }
       if (this.sh === '7E1') {
         if (req[0] === 0x3E || req[0] === 0x10 || req[0] === 0x22) return this.obdUds(req, '7E9', 'eat6');
+        if (req[0] === 0x07) return [{ h: '7E9', d: this.tcuPending ? [0x47, 0x01, ...this.tcuPending] : [0x47, 0x00] }];
         if (req[0] === 0x09) return this.tcu9(req);
         return [];
       }
@@ -189,8 +194,13 @@
       return R([0x7F, req[0], 0x11]);
     }
 
-    // Demo: motor beyninde birkaç üretici tanımlayıcısı (gerçek PSA numaraları değil)
+    // Demo: motor ve BSI beyninde birkaç üretici tanımlayıcısı (gerçek PSA numaraları değil)
     did(did, t) {
+      if (this.sh === '752') {
+        if (did === 0xD410) return [84];      // %84 IBS SOC
+        if (did === 0xD411) return [40 + 26]; // 26 °C akü sıcaklığı
+        return null;
+      }
       if (this.sh !== '6A8') return null;
       const op = Math.round(2600 + 250 * Math.sin(t)); // mbar
       if (did === 0xD40A) return [op >> 8, op & 0xFF];
@@ -231,6 +241,17 @@
       const front = s.off ? 0.1 : 0.45 + 0.38 * Math.sin(t * 7.3);
       const tq = s.off ? 125 : 125 + Math.round(s.load * 92);
       const drive = this.drive;
+      let ectDemo = 88 + 2 * Math.sin(t * 0.25);
+      let eotDemo = 92 + 2 * Math.sin(t * 0.2);
+      if (this.warmupAt) {
+        const wt = Math.max(0, (Date.now() - this.warmupAt) / 1000);
+        if (wt < 120) {
+          if (wt < 22) ectDemo = 32 + wt * (64 / 22);
+          else if (wt < 30) ectDemo = 96 - (wt - 22) * (5 / 8); // termostat açılma düşüşü
+          else ectDemo = 91 + Math.sin(wt * 0.3) * 1.2;
+          eotDemo = Math.min(94, 30 + wt * 0.72);
+        } else this.warmupAt = 0;
+      }
       const v = {
         0x00: [0xBE, 0x3F, 0xB8, 0x13],
         0x20: drive ? [0xA0, 0x07, 0xA0, 0x11] : [0x80, 0x07, 0xA0, 0x11],
@@ -238,7 +259,7 @@
         0x60: drive ? [0xE0, 0x00, 0x00, 0x00] : null,
         0x01: [this.obdDtc ? 0x81 : 0x00, 0x07, 0xE5, 0x00], 0x03: [0x02, 0x00],
         0x04: [Math.round(255 * s.load)],
-        0x05: [40 + Math.round(88 + 2 * Math.sin(t * 0.25))],
+        0x05: [40 + Math.round(ectDemo)],
         0x06: [128 + Math.round(2 + 2 * Math.sin(t * 0.6))], 0x07: [128 - 3],
         0x0B: [s.map],
         0x0C: [(rpm * 4) >> 8, (rpm * 4) & 0xFF], 0x0D: [s.spd],
@@ -253,7 +274,7 @@
         0x42: [0x37, 0x8C], 0x43: [0x00, Math.round(255 * 0.24)], 0x44: [0x80, 0x00],
         0x45: [Math.round(255 * 0.08)], 0x46: [40 + 14], 0x47: [Math.round(255 * 0.14)],
         0x49: [Math.round(255 * Math.max(0.15, s.thr))], 0x4A: [Math.round(255 * 0.08)], 0x4C: [Math.round(255 * 0.14)],
-        0x5C: [40 + Math.round(92 + 2 * Math.sin(t * 0.2))],
+        0x5C: [40 + Math.round(eotDemo)],
         0x61: drive ? [tq + 2] : null, 0x62: drive ? [tq] : null, 0x63: drive ? [0x00, 0xE6] : null
       }[pid];
       return v || null;
@@ -265,7 +286,11 @@
       const t = (Date.now() - this.t0) / 1000;
       const m = req[0], pid = req[1];
       if (m === 0x03) return [E(this.obdDtc ? [0x43, 0x01, 0x05, 0x24] : [0x43, 0x00]), T([0x43, 0x00])];
-      if (m === 0x07) return [E([0x47, 0x00])];
+      if (m === 0x07) {
+        const out = [E([0x47, 0x00])];
+        if (functional && this.tcuPending) out.push(T([0x47, 0x01, ...this.tcuPending]));
+        return out;
+      }
       if (m === 0x0A) return [E([0x4A, 0x00])];
       if (m === 0x04) { this.obdDtc = false; return [E([0x44])]; }
       if (m === 0x02) return this.mode02(req).map(E);
